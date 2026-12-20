@@ -1,134 +1,78 @@
-import { useState, useEffect, useCallback } from 'react'
-import { useHomeRespects } from '@/components/HomeRespectsContext'
-import { incrementGlobalRespects } from '@/server/graves'
+import { useEffect, useState, type MouseEvent } from 'react'
+import { incrementGlobalRespects, payRespects } from '@/server/graves'
 
-interface PressFProps {
-  onRespect?: () => void
-}
-
-interface FloatingF {
-  id: number
-  x: number
-  y: number
-}
-
-export function PressF({ onRespect }: PressFProps) {
-  const [respectCount, setRespectCount] = useState(0)
-  const [floatingFs, setFloatingFs] = useState<FloatingF[]>([])
-  const [isPressed, setIsPressed] = useState(false)
-  const homeRespects = useHomeRespects()
-  const totalRespects = homeRespects?.totalRespects ?? null
-  const incrementTotalRespects = homeRespects?.incrementTotalRespects
-  const setTotalRespects = homeRespects?.setTotalRespects
-  const showTotalRespects = totalRespects !== null
-  const displayCount = showTotalRespects ? totalRespects : respectCount
-
-  const payRespect = useCallback(async (clientX?: number, clientY?: number) => {
-    setRespectCount(prev => prev + 1)
-    setIsPressed(true)
-    if (showTotalRespects) {
-      incrementTotalRespects?.()
-      const previousTotal = totalRespects
-      try {
-        const result = await incrementGlobalRespects()
-        if (typeof result?.respectCount === 'number') {
-          setTotalRespects?.(result.respectCount)
-        }
-      } catch {
-        setTotalRespects?.(previousTotal)
-      }
-    }
-    
-    // Create floating F animation
-    const id = Date.now()
-    const x = clientX ?? window.innerWidth / 2
-    const y = clientY ?? window.innerHeight / 2
-    
-    setFloatingFs(prev => [...prev, { id, x, y }])
-    
-    // Remove floating F after animation
-    setTimeout(() => {
-      setFloatingFs(prev => prev.filter(f => f.id !== id))
-    }, 1000)
-    
-    // Reset pressed state
-    setTimeout(() => setIsPressed(false), 150)
-    
-    onRespect?.()
-  }, [incrementTotalRespects, onRespect, setTotalRespects, showTotalRespects, totalRespects])
-
-  // Keyboard listener for "F" key
+/** One shortcut per page. A focused or hovered stone takes priority over the whole cemetery. */
+export function useRespectShortcut() {
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'f' && !e.repeat && 
-          !(e.target instanceof HTMLInputElement) && 
-          !(e.target instanceof HTMLTextAreaElement)) {
-        payRespect()
-      }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || event.repeat || event.defaultPrevented ||
+        event.isComposing || event.altKey || event.metaKey || event.ctrlKey ||
+        document.querySelector('dialog[open]') ||
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return
+
+      const stone = document.activeElement?.closest('[data-stone]') ?? document.querySelector('[data-stone]:hover')
+      const button = stone?.querySelector<HTMLButtonElement>('[data-respect]') ??
+        document.querySelector<HTMLButtonElement>('[data-default-respect]')
+      button?.click()
     }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+}
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [payRespect])
+type RespectProps = {
+  id?: string
+  name?: string
+  count: number
+  primary?: boolean
+  onChange?: (count: number) => void
+}
 
+export function PressF({ id, name, count, primary = false, onChange }: RespectProps) {
+  const [confirmed, setConfirmed] = useState(count)
+  const [pending, setPending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [notice, setNotice] = useState('')
+  const shown = confirmed + Number(pending)
+
+  useEffect(() => { setConfirmed(count) }, [count])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 1500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  async function pay(event: MouseEvent<HTMLButtonElement>) {
+    if (pending) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const offscreen = bounds.bottom <= 0 || bounds.top >= window.innerHeight
+    setFailed(false)
+    setPending(true)
+    onChange?.(confirmed + 1)
+    try {
+      const next = id ? await payRespects({ data: id }) : await incrementGlobalRespects()
+      setConfirmed(next.respectCount)
+      onChange?.(next.respectCount)
+      if (offscreen) setNotice('Respect paid · ' + next.respectCount.toLocaleString('en-US'))
+    } catch {
+      onChange?.(confirmed)
+      setFailed(true)
+      if (offscreen) setNotice('Couldn’t save. Try again.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const action = name ? 'Pay respects to ' + name : 'Pay respects to the whole graveyard'
   return (
-    <>
-      {/* Floating F animations */}
-      {floatingFs.map(f => (
-        <div
-          key={f.id}
-          className="press-f-float pointer-events-none fixed z-50 text-xl sm:text-2xl glow-text"
-          style={{
-            left: f.x,
-            top: f.y,
-            transform: 'translate(-50%, -50%)',
-          }}
-        >
-          F
-        </div>
-      ))}
-
-      {/* Press F button/indicator */}
-      <button
-        onClick={(e) => payRespect(e.clientX, e.clientY)}
-        className={`
-          press-f-btn group
-          fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40
-          left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0
-          flex items-center gap-2 sm:gap-3
-          px-3 py-2.5 sm:px-4 sm:py-3
-          max-w-[90vw]
-          bg-[var(--grave-darker)] 
-          border-2 border-[var(--grave-green-dim)]
-          transition-transform duration-150 ease-out
-          ${isPressed ? 'scale-95' : 'scale-100'}
-        `}
-        style={{ touchAction: 'manipulation' }}
-        aria-label="Press F to pay respects"
-      >
-        <kbd 
-          className={`
-            inline-flex items-center justify-center
-            w-7 h-7 sm:w-8 sm:h-8 
-            text-xs sm:text-sm font-bold f-keycap
-            transition-all duration-150 ease-out
-            ${isPressed ? 'scale-90 bg-[var(--grave-green-dim)]' : ''}
-          `}
-        >
-          F
-        </kbd>
-        <span className="readable-xs sm:readable-sm text-[var(--grave-green-dim)] group-hover:text-[var(--grave-green)] transition-colors duration-150 ease-out">
-          PAY RESPECTS
-        </span>
-        {(showTotalRespects || respectCount > 0) && (
-          <span 
-            className="text-[9px] sm:text-[10px] text-[var(--grave-green)] tabular-nums"
-            style={{ fontVariantNumeric: 'tabular-nums' }}
-          >
-            {displayCount}
-          </span>
-        )}
-      </button>
-    </>
+    <button type="button" onClick={pay} aria-label={(failed ? 'Retry. ' : '') + action + ' (' + shown + ')'} title={action}
+      data-respect="" data-default-respect={primary ? '' : undefined}
+      className={'respect' + (primary ? ' respect-full' : '')} aria-busy={pending}>
+      <kbd>F</kbd>
+      {primary && <span>Pay respects</span>}
+      <span className="tally" aria-live="polite">{failed ? 'Retry' : shown.toLocaleString('en-US')}</span>
+      {shown > count && <span key={shown} className="rising-f" aria-hidden="true">F</span>}
+      {notice && <span className="respect-notice" aria-hidden="true">{notice}</span>}
+    </button>
   )
 }

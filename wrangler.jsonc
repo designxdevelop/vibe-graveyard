@@ -5,6 +5,13 @@
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  "ratelimits": [
+    {
+      "name": "SUBMISSION_LIMITER",
+      "namespace_id": "8291701",
+      "simple": { "limit": 6, "period": 60 }
+    }
+  ],
   "routes": [
     {
       "pattern": "vibegraveyard.rip/*",

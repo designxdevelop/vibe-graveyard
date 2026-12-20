@@ -1,175 +1,136 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { getGraves, getGlobalRespects } from "@/server/graves";
-import { Gravestone } from "@/components/Gravestone";
-import { useHomeRespects } from "@/components/HomeRespectsContext";
-import type { Grave } from "@/server/schema";
+import { useState } from 'react'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { getGraves, getGlobalRespects } from '@/server/graves'
+import { Gravestone } from '@/components/Gravestone'
+import { GraveyardBackground } from '@/components/GraveyardBackground'
+import { PressF, useRespectShortcut } from '@/components/PressF'
+import { PixelIcon } from '@/components/PixelIcon'
 
-const GRAVES_PER_PAGE = 6;
+const pageSize = 6
+type Sort = 'recent' | 'respects'
 
-export const Route = createFileRoute("/")({
-  component: HomePage,
-  loader: async () => {
-    const [gravesData, globalRespects] = await Promise.all([getGraves({ data: { limit: GRAVES_PER_PAGE, offset: 0 } }), getGlobalRespects()]);
-    return { gravesData, globalRespects };
+export const Route = createFileRoute('/')({
+  validateSearch: (query): { sort?: 'respects' } => query.sort === 'respects' ? { sort: 'respects' } : {},
+  loaderDeps: ({ search }): { sort: Sort } => ({ sort: search.sort ?? 'recent' }),
+  loader: async ({ deps }) => {
+    const [page, globalRespects] = await Promise.all([
+      getGraves({ data: { limit: pageSize, sort: deps.sort } }),
+      getGlobalRespects(),
+    ])
+    return { page, globalRespects, sort: deps.sort }
   },
-});
-
-// Random low number for "tests written" (always abysmally low)
-function getRandomTestsWritten(projectCount: number) {
-  const base = Math.max(10, projectCount * 4);
-  const swing = Math.max(6, projectCount * 6);
-  const roll = Math.random();
-  const skewed = Math.floor(Math.pow(roll, 0.65) * swing);
-  return base + skewed;
-}
-
-function useCountUp(value: number, durationMs = 700) {
-  const [displayValue, setDisplayValue] = useState(0);
-
-  useEffect(() => {
-    const target = Math.max(0, Math.floor(value));
-    if (target === 0) {
-      setDisplayValue(0);
-      return;
-    }
-
-    let startTime: number | null = null;
-    let rafId = 0;
-
-    const tick = (timestamp: number) => {
-      if (startTime === null) startTime = timestamp;
-      const elapsed = timestamp - startTime;
-      const progress = Math.min(elapsed / durationMs, 1);
-      const nextValue = Math.floor(progress * target);
-      setDisplayValue(nextValue);
-
-      if (progress < 1) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [value, durationMs]);
-
-  return displayValue;
-}
+  component: HomePage,
+})
 
 function HomePage() {
-  const { gravesData, globalRespects } = Route.useLoaderData();
+  const { page, globalRespects, sort } = Route.useLoaderData()
+  const [finding, setFinding] = useState(false)
+  const [error, setError] = useState(false)
+  const navigate = useNavigate()
+  useRespectShortcut()
 
-  // State for paginated graves
-  const [graves, setGraves] = useState<Grave[]>(gravesData.graves);
-  const [hasMore, setHasMore] = useState(gravesData.hasMore);
-  const [total, setTotal] = useState(gravesData.total);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const testsWritten = useMemo(() => getRandomTestsWritten(total), [total]);
-  const homeRespects = useHomeRespects();
-  const setTotalRespects = homeRespects?.setTotalRespects;
-  const totalStars = graves.reduce((acc, g) => acc + (g.starCount || 0), 0);
-
-  const totalGravesDisplay = useCountUp(total);
-  const totalStarsDisplay = useCountUp(totalStars);
-  const testsWrittenDisplay = useCountUp(testsWritten);
-
-  useEffect(() => {
-    if (!setTotalRespects) return;
-    setTotalRespects(globalRespects);
-    return () => setTotalRespects(null);
-  }, [setTotalRespects, globalRespects]);
-
-  const loadMore = useCallback(async () => {
-    if (isLoading || !hasMore) return;
-
-    setIsLoading(true);
+  async function randomGrave() {
+    const offset = Math.floor(Math.random() * page.total)
+    setFinding(true)
+    setError(false)
     try {
-      const result = await getGraves({
-        data: { limit: GRAVES_PER_PAGE, offset: graves.length },
-      });
-      setGraves((prev) => [...prev, ...result.graves]);
-      setHasMore(result.hasMore);
-      setTotal(result.total);
-    } catch (error) {
-      console.error("Failed to load more graves:", error);
+      const grave = page.graves[offset] ?? (await getGraves({ data: { limit: 1, offset, sort } })).graves[0]
+      if (!grave) throw new Error('Missing grave')
+      await navigate({ to: '/grave/$id', params: { id: grave.id } })
+    } catch {
+      setError(true)
     } finally {
-      setIsLoading(false);
+      setFinding(false)
     }
-  }, [graves.length, hasMore, isLoading]);
+  }
 
   return (
-    <div className="mx-auto px-6 sm:px-10 py-6 sm:py-10" style={{ maxWidth: "75rem" }}>
-      {/* Hero section */}
-      <div className="text-center mb-10 sm:mb-12">
-        <h2 className="text-xl sm:text-2xl md:text-3xl glow-text mb-4 flicker">REST IN PEACE</h2>
-        <p className="readable text-[var(--grave-green-dim)] max-w-xl mx-auto">
-          A memorial to vibe-coded projects, shared with great fanfare, then quietly abandoned. Here lie the dreams of weekend hackathons and "I'll maintain this later" promises.
-        </p>
-
-        <Link to="/submit" className="pixel-btn inline-block mt-6 text-[10px]">
-          SUBMIT A PROJECT
-        </Link>
-      </div>
-
-      {/* Graveyard grid */}
-      {total === 0 ? (
-        <div className="text-center py-20">
-          <p className="text-base sm:text-lg glow-text-dim mb-4">THE GRAVEYARD IS EMPTY</p>
-          <p className="readable text-[var(--grave-green-dim)]">No projects are laid to rest yet. Be the first to bury one.</p>
-        </div>
-      ) : (
-        <>
-          <div className="readable-sm text-[var(--grave-green)] mb-4 text-center opacity-80">
-            {total} PROJECT{total !== 1 ? "S" : ""} INTERRED
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-8 gap-x-10 lg:gap-y-12 lg:gap-x-16">
-            {graves.map((grave, index) => (
-              <Gravestone key={grave.id} grave={grave} index={index} />
-            ))}
-          </div>
-
-          {/* Load more button */}
-          {hasMore && (
-            <div className="text-center mt-12">
-              <button
-                onClick={loadMore}
-                disabled={isLoading}
-                className="pixel-btn text-[10px] disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{
-                  background: "var(--grave-green-dim)",
-                  boxShadow: "4px 4px 0 0 #001a00",
-                }}
-              >
-                {isLoading ? "EXHUMING..." : "EXHUME MORE GRAVES"}
+    <>
+      <header className="hero">
+        <GraveyardBackground />
+        <div className="wrap">
+          <h1><img className="title-art" src="/title.svg" alt="Vibe Graveyard" width={180} height={54} /></h1>
+          <p>A cemetery for side projects you’re still “working on.”</p>
+          <div className="hero-actions">
+            <Link to="/submit" className="pixel-btn"><PixelIcon name="spade" size={21} />Bury a project</Link>
+            {page.total > 1 && (
+              <button type="button" className="text-link shuffle" onClick={randomGrave} disabled={finding}>
+                <PixelIcon name="dice" size={18} /> Random grave
               </button>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Sarcastic stats section */}
-      <div className="mt-12 sm:mt-16 py-8 border-t-2 border-[var(--grave-green-dim)]">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 text-center">
-          <div>
-            <div className="text-2xl sm:text-3xl glow-text mb-2 tabular-nums">{totalGravesDisplay.toLocaleString()}</div>
-            <div className="text-sm text-[var(--grave-green)] opacity-70 tracking-wide">TOTAL GRAVES</div>
+            )}
           </div>
-          <div>
-            <div className="text-2xl sm:text-3xl glow-text mb-2 tabular-nums">{totalStarsDisplay.toLocaleString()}</div>
-            <div className="text-sm text-[var(--grave-green)] opacity-70 tracking-wide">STARS EULOGIZED</div>
-          </div>
-          <div>
-            <div className="text-2xl sm:text-3xl glow-text mb-2">∞</div>
-            <div className="text-sm text-[var(--grave-green)] opacity-70 tracking-wide">ROADMAPS ABANDONED</div>
-          </div>
-          <div>
-            <div className="text-2xl sm:text-3xl glow-text mb-2 tabular-nums">{testsWrittenDisplay}</div>
-            <div className="text-sm text-[var(--grave-green)] opacity-70 tracking-wide">TESTS (ALLEGED)</div>
-          </div>
+          {error && <p role="alert">Couldn’t find a grave. Try again.</p>}
         </div>
+      </header>
+
+      <section className="wrap" aria-labelledby="graves">
+        <div className="directory">
+          <h2 id="graves"><PixelIcon name="grave" size={20} /> {page.total} {page.total === 1 ? 'grave' : 'graves'}</h2>
+          <span className="stitch" />
+          {page.total > 1 && (
+            <nav aria-label="Order graves">
+              <Link to="/" search={{}} resetScroll={false} activeOptions={{ exact: true }}>Newest</Link>
+              <Link to="/" search={{ sort: 'respects' }} resetScroll={false}>Most mourned</Link>
+            </nav>
+          )}
+        </div>
+        {page.total ? (
+          <Cemetery key={sort} page={page} sort={sort} />
+        ) : (
+          <div className="empty">
+            <PixelIcon name="ghost" size={42} />
+            <h2>Nothing buried yet.</h2>
+            <Link className="text-link accent" to="/submit">Claim the first plot <PixelIcon name="arrow" /></Link>
+          </div>
+        )}
+        <div className="grave-stats">
+          <span>{page.stars.toLocaleString('en-US')} {page.stars === 1 ? 'star' : 'stars'} eulogized</span>
+          <span>∞ unfinished roadmaps</span>
+          <PressF primary count={globalRespects} />
+        </div>
+      </section>
+    </>
+  )
+}
+
+function Cemetery({ page, sort }: { page: Awaited<ReturnType<typeof getGraves>>; sort: Sort }) {
+  const [extra, setExtra] = useState<typeof page.graves>([])
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [more, setMore] = useState(page.hasMore)
+
+  async function loadMore() {
+    setStatus('loading')
+    try {
+      const result = await getGraves({ data: { sort, limit: pageSize, offset: page.graves.length + extra.length } })
+      setExtra(prev => [...prev, ...result.graves])
+      setMore(result.hasMore)
+      setStatus('idle')
+    } catch {
+      setStatus('error')
+    }
+  }
+
+  const graves = new Map([...page.graves, ...extra].map(grave => [grave.id, grave]))
+  return (
+    <>
+      <div className="grave-grid">
+        {[...graves.values()].map(grave => <Gravestone key={grave.id} grave={grave} />)}
+        {page.total === 1 && (
+          <Link to="/submit" className="open-plot">
+            <PixelIcon name="spade" size={32} />
+            <strong>Reserved for your project</strong>
+            <span>Bury yours <PixelIcon name="arrow" /></span>
+          </Link>
+        )}
       </div>
-    </div>
-  );
+      {more && (
+        <div className="exhume">
+          <button type="button" className="pixel-btn secondary" onClick={loadMore} disabled={status === 'loading'}>
+            {status === 'loading' ? 'Digging…' : 'Exhume more graves'}
+          </button>
+          {status === 'error' && <p role="alert">Couldn’t load more graves. Try again.</p>}
+        </div>
+      )}
+    </>
+  )
 }

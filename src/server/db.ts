@@ -5,6 +5,8 @@ import * as schema from './schema'
 interface CloudflareEnv {
   DB: D1Database
   ADMIN_PASSWORD?: string
+  SUBMISSION_LIMITER?: RateLimit
+  TYPESAFE_API_KEY?: string
   [key: string]: unknown
 }
 
@@ -13,7 +15,7 @@ interface CloudflareEnv {
  * Nitro sets `globalThis.__env__` on each incoming request in the
  * cloudflare_module preset (see nitro/dist/presets/cloudflare/runtime/_module-handler.mjs).
  */
-function getCloudflareEnv(): CloudflareEnv {
+export function getCloudflareEnv(): CloudflareEnv {
   const env = (globalThis as Record<string, unknown>).__env__ as CloudflareEnv | undefined
   if (!env) {
     throw new Error(

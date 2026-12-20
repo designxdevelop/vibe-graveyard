@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 54" shape-rendering="crispEdges" fill-rule="evenodd">
+<defs>
+<path id="V" d="M0 0H6V13H8V16H10V13H12V0H18V14H16V18H14V21H12V22H6V21H4V18H2V14H0Z"/>
+<path id="I" d="M0 0H14V4H10V18H14V22H0V18H4V4H0Z"/>
+<path id="B" d="M0 0H15V2H17V4H18V9H16V11H18V18H17V20H15V22H0ZM6 4V9H12V4ZM6 13V18H12V13Z"/>
+<path id="E" d="M0 0H17V5H6V9H15V13H6V17H17V22H0Z"/>
+<path id="G" d="M4 0H15V2H17V4H18V7H12V5H6V17H12V14H9V10H18V20H16V22H3V20H1V18H0V4H2V2H4Z"/>
+<path id="R" d="M0 0H14V1H16V3H18V12H16V14H14V16H16V18H18V22H11V19H10V17H8V15H6V22H0ZM6 5V10H12V5Z"/>
+<path id="A" d="M4 0H14V2H16V4H18V22H12V16H6V22H0V4H2V2H4ZM6 5V11H12V5Z"/>
+<path id="Y" d="M0 0H6V8H8V10H10V8H12V0H18V9H16V12H14V14H12V22H6V14H4V12H2V9H0Z"/>
+<path id="D" d="M0 0H13V1H15V3H17V5H18V17H17V19H15V21H13V22H0ZM6 5V17H11V15H12V7H11V5Z"/>
+<g id="VIBE"><use xlink:href="#V" x="0"/><use xlink:href="#I" x="20"/><use xlink:href="#B" x="36"/><use xlink:href="#E" x="56"/></g>
+<g id="GRAVEYARD"><use xlink:href="#G" x="0"/><use xlink:href="#R" x="20"/><use xlink:href="#A" x="40"/><use xlink:href="#V" x="60"/><use xlink:href="#E" x="80"/><use xlink:href="#Y" x="99"/><use xlink:href="#A" x="119"/><use xlink:href="#R" x="139"/><use xlink:href="#D" x="159"/></g>
+</defs>
+<use xlink:href="#VIBE" y="3" fill="#38582c"/>
+<use xlink:href="#VIBE" fill="#8bff57"/>
+<use xlink:href="#GRAVEYARD" y="31" fill="#3b493f"/>
+<use xlink:href="#GRAVEYARD" y="28" fill="#edf0df"/>
+</svg>

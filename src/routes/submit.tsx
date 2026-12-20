@@ -1,401 +1,253 @@
-import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { useRef, useState, type FormEvent } from 'react'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { submitGrave, fetchGitHubStars } from '@/server/graves'
+import { getGitHubRepository, GRAVE_LIMITS, isProjectUrl } from '@/lib/grave-input'
+import type { Inscription } from '@/lib/memorial'
+import { CertificateButton } from '@/components/CertificateButton'
+import { Stone } from '@/components/Gravestone'
+import { PixelIcon } from '@/components/PixelIcon'
 import epitaphs from '@/data/epitaphs.json'
 
-const CAUSES_OF_DEATH = [
-  'Died of AI hype',
-  'Lost to dependency hell',
-  'Killed by scope creep',
-  'Succumbed to burnout',
-  'Murdered by technical debt',
-  'Starved of funding',
-  'Abandoned after Show HN',
-  'Consumed by feature creep',
-  'Died waiting for v1.0',
-  'Killed by a breaking change',
-  'Lost in a rewrite',
-  'Choked on its own complexity',
-  'Ghosted by maintainer',
-  'Death by a thousand PRs',
-  'Suffocated by enterprise requirements',
+const causes = [
+  'Scope creep',
+  'Bought another domain',
+  'Couldn’t center the div',
+  'Turns out Excel already does this',
+  'Accidentally got a job',
+  'One last rewrite',
+  'Free trial expired',
+  'Found an open source version',
+  'The weekend ended',
+  'Forgot which email I used',
+  'Apple added it to Settings',
 ]
+const blank = {
+  name: '', causeOfDeath: '', epitaph: '', url: '', birthDate: '',
+  deathDate: '', techStack: '', submittedBy: '', starCount: '',
+}
+const example = {
+  name: 'Yet Another Todo App',
+  causeOfDeath: 'The weekend ended',
+  epitaph: 'I’ll finish it tomorrow.',
+}
 
-const COMMON_TECH = [
-  'React',
-  'Vue',
-  'Svelte',
-  'Next.js',
-  'Nuxt',
-  'Node.js',
-  'Python',
-  'Rust',
-  'Go',
-  'TypeScript',
-  'JavaScript',
-  'TailwindCSS',
-  'PostgreSQL',
-  'MongoDB',
-  'Redis',
-  'Docker',
-  'Kubernetes',
-  'AWS',
-  'Vercel',
-  'Supabase',
-]
+const title = 'Bury a project — Vibe Graveyard'
+const description = 'Write an epitaph for your abandoned side project and get its death certificate.'
 
 export const Route = createFileRoute('/submit')({
+  head: () => ({
+    meta: [
+      { title },
+      { name: 'description', content: description },
+      { property: 'og:title', content: title },
+      { property: 'og:description', content: description },
+      { property: 'og:url', content: 'https://vibegraveyard.rip/submit' },
+      { name: 'twitter:title', content: title },
+      { name: 'twitter:description', content: description },
+    ],
+  }),
   component: SubmitPage,
 })
 
+function Dice({ label, roll }: { label: string; roll: () => void }) {
+  return (
+    <button className="shuffle text-link" type="button" aria-label={'Random ' + label} onClick={roll}>
+      <PixelIcon name="dice" size={15} /> Roll
+    </button>
+  )
+}
+
 function SubmitPage() {
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [draft, setDraft] = useState(blank)
+  const [busy, setBusy] = useState(false)
+  const [receipt, setReceipt] = useState<(Inscription & { id?: string }) | null>(null)
+  const [error, setError] = useState('')
+  const [lookup, setLookup] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const request = useRef(0)
 
-  const [formData, setFormData] = useState({
-    name: '',
-    url: '',
-    birthDate: '',
-    deathDate: '',
-    causeOfDeath: CAUSES_OF_DEATH[0],
-    customCause: '',
-    epitaph: '',
-    techStack: [] as string[],
-    customTech: '',
-    starCount: '',
-    submittedBy: '',
-  })
-  const [fetchingStars, setFetchingStars] = useState(false)
-  const [starsError, setStarsError] = useState<string | null>(null)
+  function field(key: keyof typeof blank, value: string) {
+    setError('')
+    if (key === 'url' || key === 'starCount') {
+      request.current++
+      setLookup('idle')
+    }
+    setDraft(prev => ({ ...prev, [key]: value }))
+  }
 
-  const handleUrlBlur = async () => {
-    const url = formData.url.trim()
-    if (!url || !url.includes('github.com')) return
-    
-    setFetchingStars(true)
-    setStarsError(null)
-    
-    try {
-      const result = await fetchGitHubStars({ data: url })
-      if (result.stars !== null) {
-        setFormData(prev => ({ ...prev, starCount: result.stars.toString() }))
-      } else if (result.error) {
-        setStarsError(result.error)
-      }
-    } catch (err) {
-      setStarsError('Failed to fetch stars')
-    } finally {
-      setFetchingStars(false)
+  function bind(key: keyof typeof blank) {
+    return {
+      name: key, value: draft[key],
+      onChange: (event: FormEvent<HTMLInputElement | HTMLTextAreaElement>) => field(key, event.currentTarget.value),
     }
   }
 
-  const handleTechToggle = (tech: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      techStack: prev.techStack.includes(tech)
-        ? prev.techStack.filter((t) => t !== tech)
-        : [...prev.techStack, tech],
-    }))
+  function roll(key: 'causeOfDeath' | 'epitaph', pool: string[]) {
+    const other = pool.filter(value => value !== draft[key])
+    field(key, other[Math.floor(Math.random() * other.length)])
   }
 
-  const handleRandomEpitaph = () => {
-    if (epitaphs.length === 0) return
-    const options = epitaphs.filter((epitaph) => epitaph !== formData.epitaph)
-    const pool = options.length > 0 ? options : epitaphs
-    const randomEpitaph = pool[Math.floor(Math.random() * pool.length)]
-    setFormData((prev) => ({ ...prev, epitaph: randomEpitaph }))
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setIsSubmitting(true)
-    setError(null)
-
+  async function getStars() {
+    const current = ++request.current
+    setLookup('pending')
     try {
-      // Combine tech stack
-      let finalTechStack = [...formData.techStack]
-      if (formData.customTech.trim()) {
-        const customTechs = formData.customTech
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean)
-        finalTechStack = [...finalTechStack, ...customTechs]
-      }
+      const result = await fetchGitHubStars({ data: draft.url.trim() })
+      if (request.current !== current) return
+      if (result.stars === null) setLookup('failed')
+      else field('starCount', String(result.stars))
+    } catch {
+      if (request.current === current) setLookup('failed')
+    }
+  }
 
-      // Determine cause of death
-      const causeOfDeath =
-        formData.causeOfDeath === 'Other'
-          ? formData.customCause
-          : formData.causeOfDeath
+  const inscription = {
+    name: draft.name.trim(), causeOfDeath: draft.causeOfDeath.trim(),
+    epitaph: draft.epitaph.trim(), birthDate: draft.birthDate, deathDate: draft.deathDate,
+  }
 
-      await submitGrave({
+  async function bury(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || lookup === 'pending') return
+    if (!inscription.name || !inscription.causeOfDeath || !inscription.epitaph) {
+      setError('Fill in all three lines on the stone.')
+      return
+    }
+    const techStack = draft.techStack.split(',').map(tech => tech.trim()).filter(Boolean)
+    if (techStack.length > GRAVE_LIMITS.techItems || techStack.some(tech => tech.length > GRAVE_LIMITS.techItem)) {
+      setError('List up to 30 technologies, each 48 characters or fewer.')
+      return
+    }
+    if (draft.url.trim() && !isProjectUrl(draft.url.trim())) {
+      setError('Use a public link starting with https:// or http://.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await submitGrave({
         data: {
-          name: formData.name,
-          url: formData.url,
-          birthDate: formData.birthDate,
-          deathDate: formData.deathDate,
-          causeOfDeath,
-          epitaph: formData.epitaph,
-          techStack: finalTechStack,
-          starCount: formData.starCount ? parseInt(formData.starCount, 10) : undefined,
-          submittedBy: formData.submittedBy || undefined,
+          ...inscription, techStack, url: draft.url.trim(),
+          submittedBy: draft.submittedBy.trim(), starCount: draft.starCount ? Number(draft.starCount) : null,
         },
       })
-
-      setSubmitted(true)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit grave')
+      if (result.status === 'rate-limited') {
+        setError('The undertaker needs a breather. Wait a minute and try again.')
+        return
+      }
+      setReceipt(result.status === 'approved' ? { ...inscription, id: result.id } : inscription)
+      window.scrollTo(0, 0)
+    } catch {
+      setError('Couldn’t submit the grave. Your inscription is still here. Try again.')
     } finally {
-      setIsSubmitting(false)
+      setBusy(false)
     }
   }
 
-  if (submitted) {
-    return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 sm:py-20 text-center">
-        <h2 className="text-xl sm:text-2xl glow-text mb-4">SUBMISSION RECEIVED</h2>
-        <p className="text-[11px] sm:text-[10px] text-[var(--grave-green-dim)] mb-8 leading-relaxed">
-          Your submission has been sent to the undertaker for review. 
-          If approved, the project will be laid to rest in our graveyard.
-        </p>
-        <button
-          onClick={() => {
-            setSubmitted(false)
-            setFormData({
-              name: '',
-              url: '',
-              birthDate: '',
-              deathDate: '',
-              causeOfDeath: CAUSES_OF_DEATH[0],
-              customCause: '',
-              epitaph: '',
-              techStack: [],
-              customTech: '',
-              starCount: '',
-              submittedBy: '',
-            })
-          }}
-          className="pixel-btn text-[10px]"
-        >
-          SUBMIT ANOTHER
-        </button>
-      </div>
-    )
+  const preview = receipt ?? {
+    ...inscription,
+    name: inscription.name || example.name,
+    causeOfDeath: inscription.causeOfDeath || example.causeOfDeath,
+    epitaph: inscription.epitaph || example.epitaph,
   }
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-      <div className="text-center mb-8">
-        <h2 className="text-lg sm:text-xl glow-text mb-3">SUBMIT A PROJECT</h2>
-        <p className="readable text-[var(--grave-green-dim)]">
-          Know a repo that shipped the hype but not the roadmap?
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-5 sm:space-y-6">
-        {/* Project Name */}
-        <div>
-          <label className="block readable-sm mb-2">PROJECT NAME *</label>
-          <input
-            type="text"
-            required
-            value={formData.name}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, name: e.target.value }))
-            }
-            placeholder="e.g. my-awesome-cli"
-            className="pixel-input"
-          />
-        </div>
-
-        {/* URL */}
-        <div>
-          <label className="block readable-sm mb-2">PROJECT URL *</label>
-          <input
-            type="url"
-            required
-            value={formData.url}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, url: e.target.value }))
-            }
-            onBlur={handleUrlBlur}
-            placeholder="https://github.com/user/repo"
-            className="pixel-input"
-          />
-          <p className="readable-xs text-[var(--grave-green-dim)] mt-1">
-            GitHub repos will auto-fetch star count
-          </p>
-        </div>
-
-        {/* Dates */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block readable-sm mb-2">BIRTH DATE *</label>
-            <input
-              type="date"
-              required
-              value={formData.birthDate}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, birthDate: e.target.value }))
-              }
-              className="pixel-input"
-            />
+    <div className="wrap burial">
+      {receipt ? (
+        <section className="receipt">
+          <h1 tabIndex={-1} autoFocus>{receipt.id ? 'Your grave is live' : 'Grave submitted'}</h1>
+          <p>{receipt.id
+            ? 'Send the link to everyone who asked when it would ship.'
+            : 'The undertaker will review it before it goes public. Your death certificate is ready now.'}</p>
+          <CertificateButton grave={receipt} />
+          <div className="receipt-actions">
+            {receipt.id
+              ? <Link to="/grave/$id" params={{ id: receipt.id }} className="text-link accent">Visit your grave</Link>
+              : <Link to="/" className="text-link accent">Back to graves</Link>}
+            <button type="button" className="text-link" onClick={() => {
+              setReceipt(null)
+              setDraft(blank)
+              setLookup('idle')
+            }}>Bury another</button>
           </div>
-          <div>
-            <label className="block readable-sm mb-2">DEATH DATE *</label>
-            <input
-              type="date"
-              required
-              value={formData.deathDate}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, deathDate: e.target.value }))
-              }
-              className="pixel-input"
-            />
-          </div>
-        </div>
-
-        {/* Cause of Death */}
+        </section>
+      ) : (
         <div>
-          <label className="block readable-sm mb-2">CAUSE OF DEATH *</label>
-          <select
-            required
-            value={formData.causeOfDeath}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, causeOfDeath: e.target.value }))
-            }
-            className="pixel-select"
-          >
-            {CAUSES_OF_DEATH.map((cause) => (
-              <option key={cause} value={cause}>
-                {cause}
-              </option>
-            ))}
-            <option value="Other">Other (specify below)</option>
-          </select>
-          {formData.causeOfDeath === 'Other' && (
-            <input
-              type="text"
-              required
-              value={formData.customCause}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, customCause: e.target.value }))
-              }
-              placeholder="Custom cause of death..."
-              className="pixel-input mt-2"
-            />
-          )}
+          <h1>Bury a project</h1>
+          <p>You can finally close that tab.</p>
+          <form onSubmit={bury} onInvalid={event => {
+            const details = (event.target as Element).closest('details')
+            if (details) details.open = true
+          }}>
+            <fieldset disabled={busy}>
+              <div className="field">
+                <label htmlFor="project">Project name</label>
+                <input className="pixel-input" {...bind('name')} id="project" required
+                  maxLength={GRAVE_LIMITS.name} placeholder={example.name} />
+              </div>
+              <div className="field">
+                <div className="field-heading">
+                  <label htmlFor="cause">Cause of death</label>
+                  <Dice label="cause of death" roll={() => roll('causeOfDeath', causes)} />
+                </div>
+                <input className="pixel-input" {...bind('causeOfDeath')} id="cause" required
+                  maxLength={GRAVE_LIMITS.causeOfDeath} placeholder={example.causeOfDeath} />
+              </div>
+              <div className="field">
+                <div className="field-heading">
+                  <label htmlFor="epitaph">Epitaph</label>
+                  <Dice label="epitaph" roll={() => roll('epitaph', epitaphs)} />
+                </div>
+                <textarea className="pixel-textarea" {...bind('epitaph')} id="epitaph" required rows={3}
+                  maxLength={GRAVE_LIMITS.epitaph} placeholder={example.epitaph} aria-describedby="remaining" />
+                <span className="char-counter" id="remaining">{draft.epitaph.length}/{GRAVE_LIMITS.epitaph}</span>
+              </div>
+
+              <details>
+                <summary>More details <span>Optional</span></summary>
+                <label className="field">Project or repo URL
+                  <input className="pixel-input" type="url" {...bind('url')} maxLength={GRAVE_LIMITS.url} placeholder="https://" />
+                </label>
+                <div className="field-pair">
+                  <label className="field">Date of birth
+                    <input className="pixel-input" type="date" {...bind('birthDate')} max={draft.deathDate || '9999-12-31'} />
+                  </label>
+                  <label className="field">Date of death
+                    <input className="pixel-input" type="date" {...bind('deathDate')} min={draft.birthDate} max="9999-12-31" />
+                  </label>
+                </div>
+                <label className="field">Tech stack
+                  <input className="pixel-input" {...bind('techStack')} placeholder="React, SQLite, duct tape" />
+                </label>
+                <div className="field-pair">
+                  <label className="field">Buried by
+                    <input className="pixel-input" {...bind('submittedBy')} maxLength={GRAVE_LIMITS.submittedBy} placeholder="@yourname" />
+                  </label>
+                  <label className="field">GitHub stars
+                    <input className="pixel-input" type="number" {...bind('starCount')} min={0} step={1} max={Number.MAX_SAFE_INTEGER} placeholder="0" />
+                  </label>
+                </div>
+                {getGitHubRepository(draft.url.trim()) && (
+                  <button type="button" className="text-link accent" onClick={getStars} disabled={lookup === 'pending'}>
+                    {lookup === 'pending' ? 'Checking GitHub…' : 'Get stars from GitHub'}
+                  </button>
+                )}
+                {lookup === 'failed' && <p role="alert">Can’t find the star count. Enter it manually or leave it blank.</p>}
+              </details>
+              {error && <p role="alert">{error}</p>}
+              <div className="burial-action">
+                <button type="submit" className="pixel-btn" disabled={busy || lookup === 'pending'} aria-busy={busy}>
+                  <PixelIcon name="spade" size={20} /> {busy ? 'Digging…' : 'Submit grave'}
+                </button>
+                <p>Jev checks for spam. Your grave may go live right away.</p>
+              </div>
+            </fieldset>
+          </form>
         </div>
+      )}
 
-        {/* Epitaph */}
-        <div>
-          <div className="flex items-center justify-between gap-3 mb-2">
-            <label className="block readable-sm">EPITAPH *</label>
-            <button
-              type="button"
-              onClick={handleRandomEpitaph}
-              className="readable-xs px-3 py-2 border-2 border-[var(--grave-green-dim)] bg-[var(--grave-darker)] text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] transition-colors"
-            >
-              RANDOM EPITAPH
-            </button>
-          </div>
-          <textarea
-            required
-            value={formData.epitaph}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, epitaph: e.target.value }))
-            }
-            placeholder="Here lies a project that promised to change everything..."
-            className="pixel-textarea"
-            maxLength={200}
-          />
-          <div className="text-[8px] text-[var(--grave-green-dim)] mt-1 text-right">
-            {formData.epitaph.length}/200
-          </div>
-        </div>
-
-        {/* Tech Stack */}
-        <div>
-          <label className="block readable-sm mb-2">TECH STACK</label>
-          <div className="flex flex-wrap gap-2 mb-2">
-            {COMMON_TECH.map((tech) => (
-              <button
-                key={tech}
-                type="button"
-                onClick={() => handleTechToggle(tech)}
-                className={`text-[9px] sm:text-[8px] px-2 py-1.5 transition-colors ${
-                  formData.techStack.includes(tech)
-                    ? 'bg-[var(--grave-green)] text-[var(--grave-black)]'
-                    : 'bg-[var(--grave-green-dim)] text-[var(--grave-green)] hover:bg-[var(--grave-green)] hover:text-[var(--grave-black)]'
-                }`}
-              >
-                {tech}
-              </button>
-            ))}
-          </div>
-          <input
-            type="text"
-            value={formData.customTech}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, customTech: e.target.value }))
-            }
-            placeholder="Other tech (comma separated)..."
-            className="pixel-input"
-          />
-        </div>
-
-        {/* Star Count */}
-        <div>
-          <label className="block readable-sm mb-2">
-            GITHUB STARS {fetchingStars && '(FETCHING...)'}
-          </label>
-          <input
-            type="number"
-            min="0"
-            value={formData.starCount}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, starCount: e.target.value }))
-            }
-            placeholder="e.g. 1234"
-            className="pixel-input"
-            disabled={fetchingStars}
-          />
-          {starsError && (
-            <p className="readable-xs text-[var(--grave-red)] mt-1">{starsError}</p>
-          )}
-        </div>
-
-        {/* Submitted By */}
-        <div>
-          <label className="block readable-sm mb-2">YOUR NAME (OPTIONAL)</label>
-          <input
-            type="text"
-            value={formData.submittedBy}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, submittedBy: e.target.value }))
-            }
-            placeholder="Anonymous gravedigger"
-            className="pixel-input"
-          />
-        </div>
-
-        {/* Error */}
-        {error && (
-          <div className="text-[var(--grave-red)] text-[10px] text-center">
-            ERROR: {error}
-          </div>
-        )}
-
-        {/* Submit */}
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="pixel-btn w-full text-[10px] disabled:opacity-50"
-        >
-          {isSubmitting ? 'SUBMITTING...' : 'SUBMIT TO THE UNDERTAKER'}
-        </button>
-      </form>
+      <aside className="stone-preview" aria-label="Gravestone preview">
+        {!receipt && <h2>Live preview</h2>}
+        <Stone grave={preview} />
+      </aside>
     </div>
   )
 }

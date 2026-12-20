@@ -90,10 +90,23 @@ async function generateFavicon() {
   console.log('Generated favicon.png and favicon.ico')
 }
 
-// Create 1200x630 OG images from local SVG source files.
+// Keep the default social card in sync with the site's pixel art.
+async function generateCover() {
+  const title = await sharp(join(publicDir, 'title.svg'), { density: 216 }).png().toBuffer()
+  await sharp(join(publicDir, 'cemetery.png'))
+    .resize(2208, 735, { kernel: 'nearest' })
+    .extract({ left: 678, top: 60, width: 1200, height: 630 })
+    .composite([
+      { input: join(ogSourceDir, 'og-image.svg') },
+      { input: title, top: 124, left: 68 },
+    ])
+    .png()
+    .toFile(join(publicDir, 'og-image.png'))
+}
+
 async function generateOGImages() {
+  await generateCover()
   const imageNames = [
-    'og-image',
     'og-image-night',
     'og-image-terminal',
     'og-image-arcade',

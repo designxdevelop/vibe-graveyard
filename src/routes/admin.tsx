@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { getPendingGraves, getAllGraves, moderateGrave, updateGrave, deleteGrave } from '@/server/graves'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { GRAVE_LIMITS, isProjectUrl } from '@/lib/grave-input'
+import { getAllGraves, moderateGrave, updateGrave, deleteGrave, parseTechStack } from '@/server/graves'
 import type { Grave } from '@/server/schema'
 
 export const Route = createFileRoute('/admin')({
@@ -30,17 +31,17 @@ function AdminPage() {
     starCount: string
   } | null>(null)
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const loadGraves = async () => {
     setLoading(true)
     setError(null)
+    setDeleteConfirm(null)
 
     try {
       const graves = await getAllGraves({ data: password })
       setAllGraves(graves)
       setIsAuthed(true)
     } catch (err) {
-      setError('Invalid password or server error')
+      setError(isAuthed ? 'Could not refresh submissions. Try again.' : 'Invalid password or server error')
     } finally {
       setLoading(false)
     }
@@ -52,13 +53,13 @@ function AdminPage() {
     return true
   })
 
-  const handleModerate = async (id: string, status: 'approved' | 'rejected') => {
+  const handleModerate = async (id: string, status: Grave['status']) => {
+    setError(null)
     setActionLoading(id)
     try {
       await moderateGrave({ data: { id, status, password } })
       setAllGraves((prev) => prev.map(g => g.id === id ? { ...g, status } : g))
-      setEditingId(null)
-      setEditForm(null)
+      setDeleteConfirm(null)
     } catch (err) {
       setError('Failed to moderate grave')
     } finally {
@@ -67,6 +68,7 @@ function AdminPage() {
   }
 
   const handleDelete = async (id: string) => {
+    setError(null)
     setActionLoading(id)
     try {
       await deleteGrave({ data: { id, password } })
@@ -80,8 +82,10 @@ function AdminPage() {
   }
 
   const startEditing = (grave: Grave) => {
+    setError(null)
+    setDeleteConfirm(null)
     setEditingId(grave.id)
-    const techStack = JSON.parse(grave.techStack) as string[]
+    const techStack = parseTechStack(grave)
     setEditForm({
       name: grave.name,
       url: grave.url,
@@ -95,13 +99,15 @@ function AdminPage() {
   }
 
   const cancelEditing = () => {
+    setError(null)
     setEditingId(null)
     setEditForm(null)
   }
 
-  const saveEdits = async (id: string) => {
+  const saveEdits = async (id: string, approve = false) => {
     if (!editForm) return
-    
+
+    setError(null)
     setActionLoading(id)
     try {
       const techStack = editForm.techStack
@@ -109,46 +115,23 @@ function AdminPage() {
         .map(t => t.trim())
         .filter(Boolean)
       
-      await updateGrave({
+      const { grave } = await updateGrave({
         data: {
           id,
           password,
+          approve,
           updates: {
-            name: editForm.name,
-            url: editForm.url,
-            birthDate: editForm.birthDate,
-            deathDate: editForm.deathDate,
-            causeOfDeath: editForm.causeOfDeath,
-            epitaph: editForm.epitaph,
+            ...editForm,
             techStack,
-            starCount: editForm.starCount ? parseInt(editForm.starCount, 10) : null,
+            starCount: editForm.starCount ? Number(editForm.starCount) : null,
           },
         },
       })
-      
-      // Update local state
-      setAllGraves((prev) =>
-        prev.map((g) =>
-          g.id === id
-            ? {
-                ...g,
-                name: editForm.name,
-                url: editForm.url,
-                birthDate: editForm.birthDate,
-                deathDate: editForm.deathDate,
-                causeOfDeath: editForm.causeOfDeath,
-                epitaph: editForm.epitaph,
-                techStack: JSON.stringify(techStack),
-                starCount: editForm.starCount ? parseInt(editForm.starCount, 10) : null,
-              }
-            : g
-        )
-      )
-      
+      setAllGraves((prev) => prev.map(g => g.id === id ? grave : g))
       setEditingId(null)
       setEditForm(null)
     } catch (err) {
-      setError('Failed to save changes')
+      setError(err instanceof Error ? err.message : 'Failed to save changes')
     } finally {
       setActionLoading(null)
     }
@@ -164,9 +147,17 @@ function AdminPage() {
           </p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-4">
+        <form
+          onSubmit={event => {
+            event.preventDefault()
+            void loadGraves()
+          }}
+          className="space-y-4"
+        >
           <input
             type="password"
+            aria-label="Admin password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password..."
@@ -197,27 +188,39 @@ function AdminPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap gap-3 justify-between items-center mb-6">
         <div>
           <h2 className="text-xl glow-text mb-1">GRAVE MANAGEMENT</h2>
           <p className="readable-sm text-[var(--grave-green-dim)]">
             {allGraves.length} total graves
           </p>
         </div>
-        <button
-          onClick={() => {
-            setIsAuthed(false)
-            setPassword('')
-            setAllGraves([])
-          }}
-          className="readable-sm text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] transition-colors"
-        >
-          [LOGOUT]
-        </button>
+        <div className="flex gap-4">
+          <button
+            onClick={loadGraves}
+            disabled={loading || !!actionLoading || !!editingId}
+            className="readable-sm text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] disabled:opacity-50"
+          >
+            {loading ? '[REFRESHING...]' : '[REFRESH]'}
+          </button>
+          <button
+            disabled={loading || !!actionLoading}
+            onClick={() => {
+              setIsAuthed(false)
+              setPassword('')
+              setAllGraves([])
+              setDeleteConfirm(null)
+              cancelEditing()
+            }}
+            className="readable-sm text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] transition-colors"
+          >
+            [LOGOUT]
+          </button>
+        </div>
       </div>
 
       {/* View mode tabs */}
-      <div className="flex gap-2 mb-6">
+      <fieldset className="flex flex-wrap gap-2 mb-6" disabled={!!editingId || !!actionLoading || !!deleteConfirm}>
         <button
           onClick={() => setViewMode('pending')}
           className={`readable-sm px-4 py-2 transition-colors ${
@@ -248,10 +251,10 @@ function AdminPage() {
         >
           ALL ({allGraves.length})
         </button>
-      </div>
+      </fieldset>
 
-      {error && (
-        <div className="text-[var(--grave-red)] readable-sm text-center mb-4">
+      {error && !editingId && (
+        <div role="alert" className="text-[var(--grave-red)] readable-sm text-center mb-4">
           {error}
         </div>
       )}
@@ -268,27 +271,27 @@ function AdminPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <fieldset aria-label="Submissions" className="min-w-0 space-y-6" disabled={loading || !!actionLoading}>
           {filteredGraves.map((grave) => {
-            const techStack = JSON.parse(grave.techStack) as string[]
+            const techStack = parseTechStack(grave)
             const isEditing = editingId === grave.id
             const isDeleting = deleteConfirm === grave.id
             
             return (
               <div
                 key={grave.id}
-                className={`pixel-border bg-[var(--grave-darker)] p-6 ${
+                className={`pixel-border bg-[var(--grave-darker)] p-6 [overflow-wrap:anywhere] [&_button]:[overflow-wrap:normal] ${
                   grave.status === 'approved' ? 'border-[var(--grave-green)]' : 
                   grave.status === 'rejected' ? 'border-[var(--grave-red)]' : ''
                 }`}
               >
                 {/* Delete confirmation */}
                 {isDeleting && (
-                  <div className="mb-4 p-4 bg-[var(--grave-red)] bg-opacity-20 border border-[var(--grave-red)]">
+                  <div className="mb-4 p-4 bg-[var(--grave-red)]/10 border border-[var(--grave-red)]">
                     <p className="readable-sm text-[var(--grave-red)] mb-4">
                       Are you sure you want to permanently delete "{grave.name}"? This cannot be undone.
                     </p>
-                    <div className="flex gap-4">
+                    <div className="flex flex-wrap gap-4">
                       <button
                         onClick={() => handleDelete(grave.id)}
                         disabled={actionLoading === grave.id}
@@ -308,10 +311,18 @@ function AdminPage() {
 
                 {isEditing && editForm ? (
                   // Edit mode
-                  <div className="space-y-4">
+                  <form
+                    className="space-y-4"
+                    onSubmit={event => {
+                      event.preventDefault()
+                      const { submitter } = event.nativeEvent as SubmitEvent
+                      void saveEdits(grave.id, submitter?.getAttribute('name') === 'approve')
+                    }}
+                  >
                     <div className="flex justify-between items-center mb-4">
                       <h3 className="readable glow-text">EDITING GRAVE</h3>
                       <button
+                        type="button"
                         onClick={cancelEditing}
                         className="readable-sm text-[var(--grave-green-dim)] hover:text-[var(--grave-green)]"
                       >
@@ -319,24 +330,29 @@ function AdminPage() {
                       </button>
                     </div>
                     
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                        <label htmlFor="admin-name" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                           PROJECT NAME
                         </label>
                         <input
+                          id="admin-name"
+                          required
                           type="text"
+                          maxLength={GRAVE_LIMITS.name}
                           value={editForm.name}
                           onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
                           className="pixel-input"
                         />
                       </div>
                       <div>
-                        <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                        <label htmlFor="admin-url" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                           URL
                         </label>
                         <input
+                          id="admin-url"
                           type="url"
+                          maxLength={GRAVE_LIMITS.url}
                           value={editForm.url}
                           onChange={(e) => setEditForm({ ...editForm, url: e.target.value })}
                           className="pixel-input"
@@ -344,24 +360,28 @@ function AdminPage() {
                       </div>
                     </div>
                     
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                        <label htmlFor="admin-birth-date" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                           BIRTH DATE
                         </label>
                         <input
+                          id="admin-birth-date"
                           type="date"
+                          max={editForm.deathDate || undefined}
                           value={editForm.birthDate}
                           onChange={(e) => setEditForm({ ...editForm, birthDate: e.target.value })}
                           className="pixel-input"
                         />
                       </div>
                       <div>
-                        <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                        <label htmlFor="admin-death-date" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                           DEATH DATE
                         </label>
                         <input
+                          id="admin-death-date"
                           type="date"
+                          min={editForm.birthDate || undefined}
                           value={editForm.deathDate}
                           onChange={(e) => setEditForm({ ...editForm, deathDate: e.target.value })}
                           className="pixel-input"
@@ -370,11 +390,14 @@ function AdminPage() {
                     </div>
                     
                     <div>
-                      <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                      <label htmlFor="admin-cause" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                         CAUSE OF DEATH
                       </label>
                       <input
+                        id="admin-cause"
+                        required
                         type="text"
+                        maxLength={GRAVE_LIMITS.causeOfDeath}
                         value={editForm.causeOfDeath}
                         onChange={(e) => setEditForm({ ...editForm, causeOfDeath: e.target.value })}
                         className="pixel-input"
@@ -382,10 +405,13 @@ function AdminPage() {
                     </div>
                     
                     <div>
-                      <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                      <label htmlFor="admin-epitaph" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                         EPITAPH
                       </label>
                       <textarea
+                        id="admin-epitaph"
+                        required
+                        maxLength={GRAVE_LIMITS.epitaph}
                         value={editForm.epitaph}
                         onChange={(e) => setEditForm({ ...editForm, epitaph: e.target.value })}
                         className="pixel-textarea"
@@ -393,12 +419,13 @@ function AdminPage() {
                       />
                     </div>
                     
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                        <label htmlFor="admin-tech-stack" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                           TECH STACK (comma separated)
                         </label>
                         <input
+                          id="admin-tech-stack"
                           type="text"
                           value={editForm.techStack}
                           onChange={(e) => setEditForm({ ...editForm, techStack: e.target.value })}
@@ -406,11 +433,14 @@ function AdminPage() {
                         />
                       </div>
                       <div>
-                        <label className="block readable-xs text-[var(--grave-green-dim)] mb-1">
+                        <label htmlFor="admin-stars" className="block readable-xs text-[var(--grave-green-dim)] mb-1">
                           GITHUB STARS
                         </label>
                         <input
+                          id="admin-stars"
                           type="number"
+                          min={0}
+                          step={1}
                           value={editForm.starCount}
                           onChange={(e) => setEditForm({ ...editForm, starCount: e.target.value })}
                           className="pixel-input"
@@ -418,9 +448,12 @@ function AdminPage() {
                       </div>
                     </div>
                     
-                    <div className="flex gap-4 pt-4">
+                    {error && (
+                      <div role="alert" className="text-[var(--grave-red)] readable-sm">{error}</div>
+                    )}
+                    <div className="flex flex-wrap gap-4 pt-4">
                       <button
-                        onClick={() => saveEdits(grave.id)}
+                        type="submit"
                         disabled={actionLoading === grave.id}
                         className="pixel-btn readable-sm flex-1 disabled:opacity-50"
                       >
@@ -428,10 +461,8 @@ function AdminPage() {
                       </button>
                       {grave.status === 'pending' && (
                         <button
-                          onClick={async () => {
-                            await saveEdits(grave.id)
-                            await handleModerate(grave.id, 'approved')
-                          }}
+                          type="submit"
+                          name="approve"
                           disabled={actionLoading === grave.id}
                           className="pixel-btn readable-sm flex-1 disabled:opacity-50"
                           style={{ background: 'var(--grave-green)', color: 'var(--grave-black)' }}
@@ -440,32 +471,46 @@ function AdminPage() {
                         </button>
                       )}
                     </div>
-                  </div>
+                  </form>
                 ) : (
                   // View mode
                   <>
-                    <div className="flex justify-between items-start mb-4">
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <h3 className="text-sm glow-text">{grave.name}</h3>
+                    <div className="flex flex-wrap justify-between items-start gap-2 mb-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <h3 className="text-sm glow-text">
+                            {grave.status === 'approved' ? (
+                              <Link
+                                to="/grave/$id"
+                                params={{ id: grave.id }}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="underline underline-offset-4"
+                              >
+                                {grave.name}
+                              </Link>
+                            ) : grave.name}
+                          </h3>
                           <span className={`readable-xs px-2 py-0.5 ${
                             grave.status === 'approved' 
                               ? 'bg-[var(--grave-green)] text-[var(--grave-black)]'
                               : grave.status === 'rejected'
-                              ? 'bg-[var(--grave-red)] text-white'
-                              : 'bg-[var(--grave-purple)] text-white'
+                              ? 'bg-[var(--grave-red)] text-[var(--grave-black)]'
+                              : 'bg-[var(--line)] text-white'
                           }`}>
                             {grave.status.toUpperCase()}
                           </span>
                         </div>
-                        <a
-                          href={grave.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="readable-xs text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] break-all transition-colors"
-                        >
-                          {grave.url}
-                        </a>
+                        {isProjectUrl(grave.url) && (
+                          <a
+                            href={grave.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="readable-xs text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] break-all transition-colors"
+                          >
+                            {grave.url}
+                          </a>
+                        )}
                       </div>
                       <div className="readable-xs text-[var(--grave-green-dim)]">
                         {new Date(grave.createdAt).toLocaleDateString()}
@@ -475,11 +520,11 @@ function AdminPage() {
                     <div className="grid grid-cols-2 gap-4 readable-sm mb-4">
                       <div>
                         <span className="text-[var(--grave-green-dim)]">Born:</span>{' '}
-                        {grave.birthDate}
+                        {grave.birthDate || '—'}
                       </div>
                       <div>
                         <span className="text-[var(--grave-green-dim)]">Died:</span>{' '}
-                        {grave.deathDate}
+                        {grave.deathDate || '—'}
                       </div>
                     </div>
 
@@ -497,18 +542,18 @@ function AdminPage() {
                     </div>
 
                     <div className="flex flex-wrap gap-1 mb-4">
-                      {techStack.map((tech) => (
+                      {techStack.map((tech, index) => (
                         <span
-                          key={tech}
-                          className="readable-xs px-2 py-1 bg-[var(--grave-green-dim)] text-[var(--grave-green)]"
+                          key={index}
+                          className="readable-xs px-2 py-1 bg-[var(--line)] text-[var(--bone)]"
                         >
                           {tech}
                         </span>
                       ))}
                     </div>
 
-                    <div className="flex gap-4 readable-sm mb-4">
-                      {grave.starCount && (
+                    <div className="flex flex-wrap gap-4 readable-sm mb-4">
+                      {grave.starCount != null && (
                         <span>
                           <span className="text-[var(--grave-green-dim)]">Stars:</span>{' '}
                           {grave.starCount}
@@ -528,11 +573,10 @@ function AdminPage() {
                       )}
                     </div>
 
-                    <div className="flex gap-4">
+                    <fieldset className="flex flex-wrap gap-4" disabled={!!editingId || !!deleteConfirm}>
                       <button
                         onClick={() => startEditing(grave)}
-                        className="pixel-btn readable-sm flex-1"
-                        style={{ background: 'var(--grave-purple)', boxShadow: '4px 4px 0 0 #4b0082' }}
+                        className="pixel-btn secondary readable-sm flex-1"
                       >
                         EDIT
                       </button>
@@ -554,6 +598,15 @@ function AdminPage() {
                           </button>
                         </>
                       )}
+                      {grave.status === 'approved' && (
+                        <button
+                          onClick={() => handleModerate(grave.id, 'pending')}
+                          disabled={actionLoading === grave.id}
+                          className="pixel-btn secondary readable-sm flex-1 disabled:opacity-50"
+                        >
+                          {actionLoading === grave.id ? '...' : 'UNPUBLISH'}
+                        </button>
+                      )}
                       <button
                         onClick={() => setDeleteConfirm(grave.id)}
                         disabled={actionLoading === grave.id}
@@ -561,13 +614,13 @@ function AdminPage() {
                       >
                         DELETE
                       </button>
-                    </div>
+                    </fieldset>
                   </>
                 )}
               </div>
             )
           })}
-        </div>
+        </fieldset>
       )}
     </div>
   )

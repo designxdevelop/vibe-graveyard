@@ -1,4 +1,26 @@
-Welcome to your new TanStack app! 
+# Vibe Graveyard
+
+The site runs on Cloudflare Workers with a D1 database. For a local preview
+with the same bindings, run `npm run db:migrate:local`, `npm run build`,
+then `npm run preview`. Set `ADMIN_PASSWORD` in an untracked `.dev.vars`
+file to use the local review queue.
+
+## Moderation
+
+Jev checks submissions on the server using the `TYPESAFE_API_KEY` Worker
+secret. Configure it with `npx wrangler secret put TYPESAFE_API_KEY` or
+supply it locally in `.dev.vars`. Leave it unset to review everything by hand.
+The submission limit is six attempts per minute per IP at each Cloudflare location.
+
+Only a clear project memorial with low spam and harm scores can go live
+immediately. Uncertain replies, unavailable checks, duplicates, links with
+queries or fragments, and unverified positive star counts stay pending.
+Use **Unpublish** in `/admin` to return a public grave to review with its
+respects intact.
+
+The historical import in `scripts/import-public-graves.sql` only inserts
+missing entries. The demo seed scripts delete existing graves. Use them
+only with a disposable local database.
 
 # Getting Started
 
@@ -19,7 +41,7 @@ npm run build
 
 ## Testing
 
-This project uses [Vitest](https://vitest.dev/) for testing. You can run the tests with:
+The Node test suite uses the built-in TypeScript and SQLite support in Node 24 or newer.
 
 ```bash
 npm run test

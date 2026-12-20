@@ -1,20 +1,33 @@
 import { createServerFn } from '@tanstack/react-start'
-import { eq, desc, sql } from 'drizzle-orm'
+import { getRequestHeader } from '@tanstack/react-start/server'
+import { and, eq, desc, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { getDb, getEnv } from './db'
-import { graves, globalStats, ghostHunterScores, type Grave, type NewGrave } from './schema'
+import { getCloudflareEnv, getDb, getEnv } from './db'
+import { lookupGitHubStars } from './github'
+import { moderateSubmission } from './grave-moderation'
+import { validateEdit, validateSubmission } from './grave-validation'
+import { graves, globalStats, ghostHunterScores, type Grave } from './schema'
+
+function approvedGrave(id: string) {
+  return and(eq(graves.id, id), eq(graves.status, 'approved'))
+}
+
+function requireAdmin(password: string) {
+  const expected = getEnv('ADMIN_PASSWORD')
+  if (!expected || password !== expected) throw new Error('Unauthorized')
+}
 
 // Get approved graves with pagination
 export const getGraves = createServerFn({ method: 'GET' })
-  .inputValidator((data?: { limit?: number; offset?: number }) => data || {})
+  .validator((data?: { limit?: number; offset?: number; sort?: 'recent' | 'respects' }) => data || {})
   .handler(async ({ data }) => {
     const db = getDb()
-    const limit = data?.limit ?? 6
-    const offset = data?.offset ?? 0
+    const limit = Math.min(24, Math.max(1, Math.trunc(data?.limit || 6)))
+    const offset = Math.max(0, Math.trunc(data?.offset || 0))
 
     // Get total count
     const countResult = await db
-      .select({ count: sql<number>`count(*)` })
+      .select({ count: sql<number>`count(*)`, stars: sql<number>`coalesce(sum(${graves.starCount}), 0)` })
       .from(graves)
       .where(eq(graves.status, 'approved'))
     const total = Number(countResult[0]?.count ?? 0)
@@ -24,22 +37,17 @@ export const getGraves = createServerFn({ method: 'GET' })
       .select()
       .from(graves)
       .where(eq(graves.status, 'approved'))
-      .orderBy(desc(graves.createdAt))
+      .orderBy(...(data?.sort === 'respects' ? [desc(graves.respectCount)] : []), desc(graves.createdAt), desc(graves.id))
       .limit(limit)
       .offset(offset)
 
     const hasMore = offset + results.length < total
 
-    return { graves: results, hasMore, total }
+    return { graves: results, hasMore, total, stars: countResult[0]?.stars ?? 0 }
   })
 
 export const getGlobalRespects = createServerFn({ method: 'GET' }).handler(async () => {
   const db = getDb()
-  await db
-    .insert(globalStats)
-    .values({ id: 'global', respectCount: 0, updatedAt: new Date().toISOString() })
-    .onConflictDoNothing()
-
   const result = await db
     .select({ respectCount: globalStats.respectCount })
     .from(globalStats)
@@ -51,18 +59,14 @@ export const getGlobalRespects = createServerFn({ method: 'GET' }).handler(async
 export const incrementGlobalRespects = createServerFn({ method: 'POST' })
   .handler(async () => {
     const db = getDb()
-    await db
-      .insert(globalStats)
-      .values({ id: 'global', respectCount: 0, updatedAt: new Date().toISOString() })
-      .onConflictDoNothing()
-
+    const updatedAt = new Date().toISOString()
     const result = await db
-      .update(globalStats)
-      .set({
-        respectCount: sql`${globalStats.respectCount} + 1`,
-        updatedAt: new Date().toISOString(),
+      .insert(globalStats)
+      .values({ id: 'global', respectCount: 1, updatedAt })
+      .onConflictDoUpdate({
+        target: globalStats.id,
+        set: { respectCount: sql`${globalStats.respectCount} + 1`, updatedAt },
       })
-      .where(eq(globalStats.id, 'global'))
       .returning({ respectCount: globalStats.respectCount })
 
     return { respectCount: result[0]?.respectCount ?? 0 }
@@ -70,31 +74,43 @@ export const incrementGlobalRespects = createServerFn({ method: 'POST' })
 
 // Get a single grave by ID
 export const getGrave = createServerFn({ method: 'GET' })
-  .inputValidator((id: string) => id)
+  .validator((id: string) => id)
   .handler(async ({ data: id }) => {
     const db = getDb()
-    const result = await db.select().from(graves).where(eq(graves.id, id))
+    const result = await db.select().from(graves).where(approvedGrave(id))
     return result[0] || null
   })
 
-// Submit a new grave (goes to pending)
+// Limit paid checks at the edge. The visitor's IP stays out of both D1 and Jev.
+async function reviewSubmission(data: ReturnType<typeof validateSubmission>) {
+  const { SUBMISSION_LIMITER, TYPESAFE_API_KEY } = getCloudflareEnv()
+  if (!SUBMISSION_LIMITER) return 'pending'
+  try {
+    const key = getRequestHeader('cf-connecting-ip') || 'unknown'
+    const { success } = await SUBMISSION_LIMITER.limit({ key })
+    if (!success) return 'rate-limited'
+  } catch {
+    console.warn('Submission limiter unavailable, queued for review')
+    return 'pending'
+  }
+  return moderateSubmission(data, TYPESAFE_API_KEY)
+}
+
 export const submitGrave = createServerFn({ method: 'POST' })
-  .inputValidator(
-    (data: {
-      name: string
-      url: string
-      birthDate: string
-      deathDate: string
-      causeOfDeath: string
-      epitaph: string
-      techStack: string[]
-      starCount?: number
-      submittedBy?: string
-    }) => data
-  )
+  .validator(validateSubmission)
   .handler(async ({ data }) => {
     const db = getDb()
-    const newGrave: NewGrave = {
+    const decision = await reviewSubmission(data)
+    if (decision === 'rate-limited') return { status: decision } as const
+
+    // Check for reposts in the write itself so concurrent submissions cannot
+    // publish twice or bypass a previous moderator decision.
+    const status = decision === 'approved' ? sql`CASE WHEN EXISTS (
+      SELECT 1 FROM graves
+      WHERE (lower(name) = lower(${data.name}) AND lower(epitaph) = lower(${data.epitaph}))
+         OR (${data.url} <> '' AND lower(rtrim(url, '/')) = lower(rtrim(${data.url}, '/')))
+    ) THEN 'pending' ELSE 'approved' END` : 'pending'
+    const [saved] = await db.insert(graves).values({
       id: nanoid(),
       name: data.name,
       url: data.url,
@@ -103,23 +119,21 @@ export const submitGrave = createServerFn({ method: 'POST' })
       causeOfDeath: data.causeOfDeath,
       epitaph: data.epitaph,
       techStack: JSON.stringify(data.techStack),
-      starCount: data.starCount || null,
+      starCount: data.starCount,
       submittedBy: data.submittedBy || null,
-      status: 'pending',
+      status,
       createdAt: new Date().toISOString(),
-    }
-
-    await db.insert(graves).values(newGrave)
-    return { success: true, id: newGrave.id }
+    }).returning({ id: graves.id, status: graves.status })
+    return saved.status === 'approved'
+      ? { status: 'approved', id: saved.id } as const
+      : { status: 'pending' } as const
   })
 
 // Admin: Get pending graves
-export const getPendingGraves = createServerFn({ method: 'GET' })
-  .inputValidator((password: string) => password)
+export const getPendingGraves = createServerFn({ method: 'POST' })
+  .validator((password: string) => password)
   .handler(async ({ data: password }) => {
-    if (password !== getEnv('ADMIN_PASSWORD')) {
-      throw new Error('Unauthorized')
-    }
+    requireAdmin(password)
     const db = getDb()
     return db
       .select()
@@ -129,12 +143,10 @@ export const getPendingGraves = createServerFn({ method: 'GET' })
   })
 
 // Admin: Get all graves (including approved)
-export const getAllGraves = createServerFn({ method: 'GET' })
-  .inputValidator((password: string) => password)
+export const getAllGraves = createServerFn({ method: 'POST' })
+  .validator((password: string) => password)
   .handler(async ({ data: password }) => {
-    if (password !== getEnv('ADMIN_PASSWORD')) {
-      throw new Error('Unauthorized')
-    }
+    requireAdmin(password)
     const db = getDb()
     return db
       .select()
@@ -144,80 +156,61 @@ export const getAllGraves = createServerFn({ method: 'GET' })
 
 // Admin: Delete a grave
 export const deleteGrave = createServerFn({ method: 'POST' })
-  .inputValidator((data: { id: string; password: string }) => data)
+  .validator((data: { id: string; password: string }) => data)
   .handler(async ({ data }) => {
-    if (data.password !== getEnv('ADMIN_PASSWORD')) {
-      throw new Error('Unauthorized')
-    }
+    requireAdmin(data.password)
     const db = getDb()
     await db.delete(graves).where(eq(graves.id, data.id))
     return { success: true }
   })
 
-// Admin: Approve or reject a grave
+// Admin: approve/reject pending graves or pull a live grave back into review.
 export const moderateGrave = createServerFn({ method: 'POST' })
-  .inputValidator(
-    (data: { id: string; status: 'approved' | 'rejected'; password: string }) =>
+  .validator(
+    (data: { id: string; status: Grave['status']; password: string }) =>
       data
   )
   .handler(async ({ data }) => {
-    if (data.password !== getEnv('ADMIN_PASSWORD')) {
-      throw new Error('Unauthorized')
+    requireAdmin(data.password)
+    if (data.status !== 'approved' && data.status !== 'rejected' && data.status !== 'pending') {
+      throw new Error('Invalid moderation status')
     }
     const db = getDb()
-    await db
+    const [updated] = await db
       .update(graves)
       .set({ status: data.status })
-      .where(eq(graves.id, data.id))
+      .where(and(eq(graves.id, data.id), eq(graves.status, data.status === 'pending' ? 'approved' : 'pending')))
+      .returning({ id: graves.id })
+    if (!updated) throw new Error('Submission has changed. Refresh and try again.')
 
     return { success: true }
   })
 
 // Admin: Update a grave's details
 export const updateGrave = createServerFn({ method: 'POST' })
-  .inputValidator(
-    (data: {
-      id: string
-      password: string
-      updates: {
-        name?: string
-        url?: string
-        birthDate?: string
-        deathDate?: string
-        causeOfDeath?: string
-        epitaph?: string
-        techStack?: string[]
-        starCount?: number | null
-      }
-    }) => data
-  )
+  .validator(validateEdit)
   .handler(async ({ data }) => {
-    if (data.password !== getEnv('ADMIN_PASSWORD')) {
-      throw new Error('Unauthorized')
-    }
+    requireAdmin(data.password)
     const db = getDb()
-    const updates: Record<string, unknown> = {}
-    if (data.updates.name) updates.name = data.updates.name
-    if (data.updates.url) updates.url = data.updates.url
-    if (data.updates.birthDate) updates.birthDate = data.updates.birthDate
-    if (data.updates.deathDate) updates.deathDate = data.updates.deathDate
-    if (data.updates.causeOfDeath) updates.causeOfDeath = data.updates.causeOfDeath
-    if (data.updates.epitaph) updates.epitaph = data.updates.epitaph
-    if (data.updates.techStack) updates.techStack = JSON.stringify(data.updates.techStack)
-    if (data.updates.starCount !== undefined) updates.starCount = data.updates.starCount
-
-    await db
+    // Commit edits and approval together so an invalid edit can never publish the old draft.
+    const [grave] = await db
       .update(graves)
-      .set(updates)
-      .where(eq(graves.id, data.id))
-
-    return { success: true }
+      .set({
+        ...data.updates,
+        techStack: JSON.stringify(data.updates.techStack),
+        status: data.approve ? 'approved' : undefined,
+      })
+      .where(and(eq(graves.id, data.id), data.approve ? eq(graves.status, 'pending') : undefined))
+      .returning()
+    if (!grave) throw new Error('Submission has changed. Refresh and try again.')
+    return { success: true, grave }
   })
 
 // Helper to parse tech stack from stored JSON
 export function parseTechStack(grave: Grave): string[] {
   try {
-    return JSON.parse(grave.techStack)
+    const values: unknown = JSON.parse(grave.techStack)
+    return Array.isArray(values) ? values.filter(value => typeof value === 'string') : []
   } catch {
     return []
   }
@@ -225,56 +218,23 @@ export function parseTechStack(grave: Grave): string[] {
 
 // Pay respects to a grave (increment respect count)
 export const payRespects = createServerFn({ method: 'POST' })
-  .inputValidator((id: string) => id)
+  .validator((id: string) => id)
   .handler(async ({ data: id }) => {
     const db = getDb()
     const result = await db
       .update(graves)
       .set({ respectCount: sql`${graves.respectCount} + 1` })
-      .where(eq(graves.id, id))
+      .where(approvedGrave(id))
       .returning({ respectCount: graves.respectCount })
-    
-    return { respectCount: result[0]?.respectCount ?? 0 }
+
+    if (!result[0]) throw new Error('Grave not found')
+    return result[0]
   })
 
 // Fetch GitHub stars from a repo URL
 export const fetchGitHubStars = createServerFn({ method: 'POST' })
-  .inputValidator((url: string) => url)
-  .handler(async ({ data: url }) => {
-    // Parse GitHub URL to extract owner/repo
-    const match = url.match(/github\.com\/([^\/]+)\/([^\/]+)/i)
-    if (!match) {
-      return { stars: null, error: 'Not a valid GitHub URL' }
-    }
-
-    const [, owner, repo] = match
-    // Remove .git suffix if present
-    const repoName = repo.replace(/\.git$/, '')
-
-    try {
-      const response = await fetch(
-        `https://api.github.com/repos/${owner}/${repoName}`,
-        {
-          headers: {
-            Accept: 'application/vnd.github.v3+json',
-            'User-Agent': 'vibe-graveyard',
-          },
-        }
-      )
-
-      if (!response.ok) {
-        if (response.status === 404) {
-          return { stars: null, error: 'Repository not found' }
-        }
-        return { stars: null, error: 'Failed to fetch repository data' }
-      }
-
-      const data = (await response.json()) as { stargazers_count: number }
-      return { stars: data.stargazers_count, error: null }
-    } catch (err) {
-      return { stars: null, error: 'Failed to connect to GitHub' }
-    }
-  })
+  .validator((url: string) => url)
+  .handler(({ data: url }) => lookupGitHubStars(url))
 
 // Ghost Hunter Leaderboard
 const MAX_LEADERBOARD_ENTRIES = 10
@@ -292,7 +252,7 @@ export const getGhostHunterLeaderboard = createServerFn({ method: 'GET' })
   })
 
 export const submitGhostHunterScore = createServerFn({ method: 'POST' })
-  .inputValidator((data: { name: string; score: number }) => data)
+  .validator((data: { name: string; score: number }) => data)
   .handler(async ({ data }) => {
     const db = getDb()
     // Validate name (1-10 chars, alphanumeric)
@@ -352,7 +312,7 @@ export const submitGhostHunterScore = createServerFn({ method: 'POST' })
   })
 
 export const checkGhostHunterHighScore = createServerFn({ method: 'GET' })
-  .inputValidator((score: number) => score)
+  .validator((score: number) => score)
   .handler(async ({ data: score }) => {
     const db = getDb()
     const currentScores = await db
