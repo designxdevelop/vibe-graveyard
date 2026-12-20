@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { readFileSync } from 'fs'
+import { copyFileSync, readFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 
@@ -64,6 +64,7 @@ async function generateFavicon() {
     }
   }
   
+  const favicon = join(publicDir, 'favicon.png')
   const buffer = Buffer.from(pixels)
   
   await sharp(buffer, {
@@ -74,20 +75,19 @@ async function generateFavicon() {
     }
   })
     .png()
-    .toFile(join(publicDir, 'favicon.png'))
-  
-  // Also create ICO-compatible version (just a 32x32 PNG works for most browsers)
-  await sharp(buffer, {
-    raw: {
-      width: size,
-      height: size,
-      channels: 4
-    }
-  })
+    .toFile(favicon)
+  copyFileSync(favicon, join(publicDir, 'favicon.ico'))
+
+  // Keep the gravestone's pixel edges sharp at both Apple home screen paths.
+  const touchIcon = join(publicDir, 'apple-touch-icon.png')
+  await sharp(favicon)
+    .removeAlpha()
+    .resize(180, 180, { kernel: 'nearest' })
     .png()
-    .toFile(join(publicDir, 'favicon.ico'))
-    
-  console.log('Generated favicon.png and favicon.ico')
+    .toFile(touchIcon)
+  copyFileSync(touchIcon, join(publicDir, 'apple-touch-icon-precomposed.png'))
+
+  console.log('Generated favicons and Apple touch icons')
 }
 
 // Keep the default social card in sync with the site's pixel art.
