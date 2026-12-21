@@ -59,6 +59,9 @@ function HomePage() {
               </button>
             )}
           </div>
+          <Link to="/submit" search={{ via: 'mcp' }} className="text-link assistant-link">
+            Bury with AI (MCP) <PixelIcon name="arrow" size={14} />
+          </Link>
           {error && <p role="alert">Couldn’t find a grave. Try again.</p>}
         </div>
       </header>

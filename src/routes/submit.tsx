@@ -36,6 +36,7 @@ const title = 'Bury a project — Vibe Graveyard'
 const description = 'Write an epitaph for your abandoned side project and get its death certificate.'
 
 export const Route = createFileRoute('/submit')({
+  validateSearch: (query): { via?: 'mcp' } => query.via === 'mcp' ? { via: 'mcp' } : {},
   head: () => ({
     meta: [
       { title },
@@ -58,7 +59,40 @@ function Dice({ label, roll }: { label: string; roll: () => void }) {
   )
 }
 
+const mcpUrl = 'https://vibegraveyard.rip/mcp'
+
+function AssistantSetup({ expanded = false }: { expanded?: boolean }) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'manual'>('idle')
+
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(mcpUrl)
+      setCopy('copied')
+    } catch {
+      setCopy('manual')
+    }
+  }
+
+  return (
+    <details className="assistant-burial" open={expanded} onToggle={() => setCopy('idle')}>
+      <summary>Bury with AI <span>WebMCP / MCP</span></summary>
+      <p>With a WebMCP browser assistant, try this right here. No installation needed.</p>
+      <blockquote>“Use <code>bury_project</code> to bury my calendar app, Someday. It died of scheduling conflicts. Write an epitaph and show me before you submit.”</blockquote>
+      <p>Using an MCP client? Add this URL as a Streamable HTTP server and choose <strong>No authentication</strong>.</p>
+      <div className="mcp-address">
+        <code>{mcpUrl}</code>
+        <button type="button" className="text-link" onClick={copyUrl} aria-live="polite">
+          {copy === 'copied' ? 'Copied!' : 'Copy URL'}
+        </button>
+      </div>
+      {copy === 'manual' && <p role="status">Select the URL above and copy it manually.</p>}
+      <p>Review the details before you confirm. Your memorial may go live immediately.</p>
+    </details>
+  )
+}
+
 function SubmitPage() {
+  const { via } = Route.useSearch()
   const [draft, setDraft] = useState(blank)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -193,6 +227,7 @@ function SubmitPage() {
       <div>
         <h1>Bury a project</h1>
         <p>You can finally close that tab.</p>
+        {via === 'mcp' && <AssistantSetup expanded />}
         <form onSubmit={prepare} onInvalid={event => {
           const details = (event.target as Element).closest('details')
           if (details) details.open = true
@@ -261,12 +296,7 @@ function SubmitPage() {
             </div>
           </fieldset>
         </form>
-        <details className="assistant-burial">
-          <summary>Bury with an assistant <span>WebMCP / MCP</span></summary>
-          <p>In a browser with WebMCP, ask your assistant to use <code>bury_project</code> here. Review the epitaph before you confirm.</p>
-          <p>Using an MCP client? Add this public Streamable HTTP endpoint with no authentication.</p>
-          <code>https://vibegraveyard.rip/mcp</code>
-        </details>
+        {via !== 'mcp' && <AssistantSetup />}
       </div>
 
       <aside className="stone-preview" aria-label="Gravestone preview">

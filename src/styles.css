@@ -125,8 +125,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .cemetery {
   position: absolute;
   left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  top: 0;
+  transform: translateX(-50%);
   z-index: -1;
   width: clamp(1150px, 100%, 1540px);
   pointer-events: none;
@@ -145,10 +145,12 @@ body:has(dialog[open]) { overflow: hidden; }
   0%, 32%, 49%, 100% { opacity: .6; transform: translate(-50%, -50%) scale(.86); }
   30%, 45%, 72% { opacity: 1; transform: translate(-50%, -50%) scale(1.24); }
 }
-.hero .wrap { padding-block: clamp(48px, 5vw, 80px) clamp(32px, 4.6vw, 68px); }
+.hero .wrap { padding-block: clamp(48px, 5vw, 80px) clamp(12px, 5vw - 48px, 32px); }
 .title-art { width: min(46%, 470px); height: auto; }
 .hero p { font-size: clamp(15px, 1.25vw, 18px); color: #cbd1c2; max-width: 39ch; margin-block: 22px 26px; text-wrap: balance; }
 .hero-actions { display: flex; align-items: center; gap: 28px; }
+.hero .assistant-link { margin-top: 8px; font-size: 13px; color: #c1c9bc; }
+.hero .assistant-link:hover, .assistant-link svg { color: var(--grave-green); }
 .shuffle { color: #c1c9bc; }
 .shuffle svg { transition: transform 220ms var(--ease-out-quart); }
 .shuffle:hover svg { transform: rotate(45deg); }
@@ -308,7 +310,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .hero-actions { gap: 18px; }
   .title-art { width: 49%; }
   .hero p { max-width: 34ch; }
-  .hero .wrap { padding-block: 45px; }
+  .hero .wrap { padding-top: 45px; }
   .directory { margin-bottom: 22px; }
   .stone h2 { font-size: 23px; }
 }
@@ -399,7 +401,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .burial details { border-block: 1px solid var(--line); padding-block: 3px; min-width: 0; }
 .assistant-burial { margin-top: 24px; font-size: 14px; overflow-wrap: anywhere; }
 .assistant-burial p { color: var(--muted); margin-block: 8px; }
-.assistant-burial code { color: var(--grave-green); user-select: all; }
+.assistant-burial blockquote { margin-block: 16px 22px; padding-left: 14px; border-left: 2px solid var(--grave-green-dim); }
+.assistant-burial strong { color: var(--bone); }
+.mcp-address { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: center; justify-content: space-between; }
+.mcp-address code { user-select: all; }
+.mcp-address button { color: var(--grave-green); font-size: 13px; }
+.mcp-address button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .burial summary {
   min-height: 48px;
   font-size: 14px;
