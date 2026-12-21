@@ -5,6 +5,7 @@ import { Gravestone } from '@/components/Gravestone'
 import { GraveyardBackground } from '@/components/GraveyardBackground'
 import { PressF, useRespectShortcut } from '@/components/PressF'
 import { PixelIcon } from '@/components/PixelIcon'
+import { useWebMcpReady } from '@/components/WebMcp'
 
 const pageSize = 6
 type Sort = 'recent' | 'respects'
@@ -23,6 +24,7 @@ export const Route = createFileRoute('/')({
 })
 
 function HomePage() {
+  const webMcp = useWebMcpReady()
   const { page, globalRespects, sort } = Route.useLoaderData()
   const [finding, setFinding] = useState(false)
   const [error, setError] = useState(false)
@@ -60,7 +62,7 @@ function HomePage() {
             )}
           </div>
           <Link to="/submit" search={{ via: 'mcp' }} className="text-link assistant-link">
-            Bury with AI (MCP) <PixelIcon name="arrow" size={14} />
+            Bury with AI ({webMcp === false ? 'MCP' : 'WebMCP'}) <PixelIcon name="arrow" size={14} />
           </Link>
           {error && <p role="alert">Couldn’t find a grave. Try again.</p>}
         </div>

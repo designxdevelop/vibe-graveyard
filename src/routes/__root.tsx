@@ -1,5 +1,8 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
+import { createIsomorphicFn } from '@tanstack/react-start'
+import { getRequest } from '@tanstack/react-start/server'
+import { webMcpTrialHeaders } from '@/server/webmcp-trials'
 import { WebMcp } from '@/components/WebMcp'
 import { Header } from '@/components/Header'
 import { CRTOverlay } from '@/components/CRTOverlay'
@@ -11,6 +14,7 @@ const GhostHunterGame = lazy(() => import('@/components/GhostHunterGame').then(m
 const description = 'A cemetery for side projects you’re still “working on.” Press F to pay respects, or bury one of your own.'
 
 export const Route = createRootRoute({
+  headers: createIsomorphicFn().server(() => webMcpTrialHeaders(new URL(getRequest().url))),
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
@@ -55,8 +59,7 @@ function RootComponent() {
       <body>
         <CRTOverlay />
         <Header />
-        <WebMcp />
-        <main><Outlet /></main>
+        <main><WebMcp><Outlet /></WebMcp></main>
         <footer className="site-footer wrap">
           <p>A rare finished project by <a href="https://designxdevelop.com/">Design X Develop</a>.</p>
           <button type="button" onClick={() => { setPlaying(true); dialog.current?.showModal() }}>

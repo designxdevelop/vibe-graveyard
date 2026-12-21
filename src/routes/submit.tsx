@@ -7,6 +7,7 @@ import { BurialScene } from '@/components/BurialScene'
 import { CertificateButton } from '@/components/CertificateButton'
 import { Stone } from '@/components/Gravestone'
 import { PixelIcon } from '@/components/PixelIcon'
+import { useWebMcpReady } from '@/components/WebMcp'
 import epitaphs from '@/data/epitaphs.json'
 
 const causes = [
@@ -62,7 +63,11 @@ function Dice({ label, roll }: { label: string; roll: () => void }) {
 const mcpUrl = 'https://vibegraveyard.rip/mcp'
 
 function AssistantSetup({ expanded = false }: { expanded?: boolean }) {
+  const webMcp = useWebMcpReady()
   const [copy, setCopy] = useState<'idle' | 'copied' | 'manual'>('idle')
+  const examplePrompt = (
+    <blockquote>“Use <code>bury_project</code> to bury my calendar app, Someday. It died of scheduling conflicts. Write an epitaph and show me before you submit.”</blockquote>
+  )
 
   async function copyUrl() {
     try {
@@ -76,9 +81,12 @@ function AssistantSetup({ expanded = false }: { expanded?: boolean }) {
   return (
     <details className="assistant-burial" open={expanded} onToggle={() => setCopy('idle')}>
       <summary>Bury with AI <span>WebMCP / MCP</span></summary>
-      <p>With a WebMCP browser assistant, try this right here. No installation needed.</p>
-      <blockquote>“Use <code>bury_project</code> to bury my calendar app, Someday. It died of scheduling conflicts. Write an epitaph and show me before you submit.”</blockquote>
-      <p>Using an MCP client? Add this URL as a Streamable HTTP server and choose <strong>No authentication</strong>.</p>
+      {webMcp && <>
+        <p><strong>WebMCP is ready.</strong> Keep this tab open and try this in a compatible browser assistant.</p>
+        {examplePrompt}
+      </>}
+      {webMcp === false && <p>WebMCP is unavailable in this tab. You can still use an MCP client.</p>}
+      <p>{webMcp ? 'Prefer a separate MCP client? ' : ''}Add this URL to your MCP client as a Streamable HTTP server and choose <strong>No authentication</strong>.</p>
       <div className="mcp-address">
         <code>{mcpUrl}</code>
         <button type="button" className="text-link" onClick={copyUrl} aria-live="polite">
@@ -86,6 +94,7 @@ function AssistantSetup({ expanded = false }: { expanded?: boolean }) {
         </button>
       </div>
       {copy === 'manual' && <p role="status">Select the URL above and copy it manually.</p>}
+      {!webMcp && examplePrompt}
       <p>Review the details before you confirm. Your memorial may go live immediately.</p>
     </details>
   )

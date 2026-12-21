@@ -2,8 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { registerWebMcp } from '../src/lib/webmcp-register.ts'
 import { burialTool } from '../src/lib/webmcp.ts'
+import { webMcpTrialHeaders } from '../src/server/webmcp-trials.ts'
 
 const project = { name: 'Someday', causeOfDeath: 'Scheduling conflicts', epitaph: 'Next week.' }
+
+test('only the registered origin serves both WebMCP trials on public HTML pages', () => {
+  const site = 'https://vibegraveyard.rip'
+  for (const path of ['/', '/submit?via=mcp', '/grave/abc']) {
+    const tokens = webMcpTrialHeaders(new URL(path, site))['Origin-Trial'].split(', ')
+    assert.equal(new Set(tokens).size, 2)
+    for (const token of tokens) assert.match(token, /^[A-Za-z0-9+/]{120,}={0,2}$/)
+  }
+  for (const url of ['/admin', '/admin/enroll', '/mcp', '/grave/abc/certificate.png',
+    'https://www.vibegraveyard.rip', 'http://localhost:3000', 'http://vibegraveyard.rip']) {
+    assert.equal(webMcpTrialHeaders(new URL(url, site)), undefined)
+  }
+})
 
 test('registration is limited to top-level public pages with WebMCP support', async () => {
   let ready
@@ -46,6 +60,55 @@ test('registration is limited to top-level public pages with WebMCP support', as
     page.location.pathname = '/'
     assert.equal((await tool.execute(project)).status, 'cancelled')
   }
+})
+
+test('the guide only advertises WebMCP after successful registration', async () => {
+  const page = { location: { pathname: '/submit' }, document: {} }
+  page.top = page
+  const states = []
+  const register = () => registerWebMcp(page, assert.fail, value => states.push(value))
+  register()
+  assert.deepEqual(states, [false])
+
+  let ready
+  const context = page.document.modelContext = {
+    waitForToolsUntil(promise) { ready = promise },
+    async registerTool() { throw new Error('Registration denied') },
+  }
+  const stopFailed = register()
+  await ready
+  assert.deepEqual(states, [false, false])
+  stopFailed()
+
+  const registration = Promise.withResolvers()
+  context.registerTool = () => registration.promise
+  const stop = register()
+  assert.deepEqual(states, [false, false])
+  registration.resolve()
+  await ready
+  assert.deepEqual(states, [false, false, true])
+  stop()
+})
+
+test('a late registration cannot mark another page as ready', async () => {
+  const started = Promise.withResolvers()
+  const registration = Promise.withResolvers()
+  let ready
+  const page = {
+    location: { pathname: '/' },
+    document: { modelContext: {
+      waitForToolsUntil(promise) { ready = promise },
+      registerTool() { started.resolve(); return registration.promise },
+    } },
+  }
+  page.top = page
+  const changes = []
+  const stop = registerWebMcp(page, assert.fail, value => changes.push(value))
+  await started.promise
+  stop()
+  registration.resolve()
+  await ready
+  assert.deepEqual(changes, [])
 })
 
 test('the user sees all normalized details before the first write', async () => {
