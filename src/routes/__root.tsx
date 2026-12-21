@@ -3,6 +3,7 @@ import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-r
 import { Header } from '@/components/Header'
 import { CRTOverlay } from '@/components/CRTOverlay'
 import { PixelIcon } from '@/components/PixelIcon'
+import { socialImageMeta } from '@/lib/memorial'
 import appCss from '../styles.css?url'
 
 const GhostHunterGame = lazy(() => import('@/components/GhostHunterGame').then(m => ({ default: m.GhostHunterGame })))
@@ -19,15 +20,13 @@ export const Route = createRootRoute({
       { property: 'og:title', content: 'Vibe Graveyard' },
       { property: 'og:description', content: description },
       { property: 'og:type', content: 'website' },
-      { property: 'og:image', content: 'https://vibegraveyard.rip/og-image.png' },
-      { property: 'og:image:alt', content: 'Vibe Graveyard. A pixel reaper waits under a full moon. Press F to pay respects.' },
-      { property: 'og:image:type', content: 'image/png' },
-      { property: 'og:image:width', content: '1200' },
-      { property: 'og:image:height', content: '630' },
+      ...socialImageMeta(
+        'https://vibegraveyard.rip/og-image.png',
+        'Vibe Graveyard. A pixel reaper waits under a full moon. Press F to pay respects.',
+      ),
       { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:title', content: 'Vibe Graveyard' },
       { name: 'twitter:description', content: description },
-      { name: 'twitter:image', content: 'https://vibegraveyard.rip/og-image.png' },
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
@@ -57,7 +56,7 @@ function RootComponent() {
         <Header />
         <main><Outlet /></main>
         <footer className="site-footer wrap">
-          <span>Vibe Graveyard</span>
+          <p>A rare finished project by <a href="https://designxdevelop.com/">Design X Develop</a>.</p>
           <button type="button" onClick={() => { setPlaying(true); dialog.current?.showModal() }}>
             <PixelIcon name="coin" size={16} /> Insert coin to continue
           </button>

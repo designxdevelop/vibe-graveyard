@@ -3,6 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { submitGrave, fetchGitHubStars } from '@/server/graves'
 import { getGitHubRepository, GRAVE_LIMITS, isProjectUrl } from '@/lib/grave-input'
 import type { Inscription } from '@/lib/memorial'
+import { BurialScene } from '@/components/BurialScene'
 import { CertificateButton } from '@/components/CertificateButton'
 import { Stone } from '@/components/Gravestone'
 import { PixelIcon } from '@/components/PixelIcon'
@@ -59,6 +60,7 @@ function Dice({ label, roll }: { label: string; roll: () => void }) {
 
 function SubmitPage() {
   const [draft, setDraft] = useState(blank)
+  const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [receipt, setReceipt] = useState<(Inscription & { id?: string }) | null>(null)
   const [error, setError] = useState('')
@@ -104,14 +106,15 @@ function SubmitPage() {
     epitaph: draft.epitaph.trim(), birthDate: draft.birthDate, deathDate: draft.deathDate,
   }
 
-  async function bury(event: FormEvent<HTMLFormElement>) {
+  const techStack = draft.techStack.split(',').map(tech => tech.trim()).filter(Boolean)
+
+  function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || lookup === 'pending') return
     if (!inscription.name || !inscription.causeOfDeath || !inscription.epitaph) {
       setError('Fill in all three lines on the stone.')
       return
     }
-    const techStack = draft.techStack.split(',').map(tech => tech.trim()).filter(Boolean)
     if (techStack.length > GRAVE_LIMITS.techItems || techStack.some(tech => tech.length > GRAVE_LIMITS.techItem)) {
       setError('List up to 30 technologies, each 48 characters or fewer.')
       return
@@ -120,6 +123,11 @@ function SubmitPage() {
       setError('Use a public link starting with https:// or http://.')
       return
     }
+    setReady(true)
+    window.scrollTo(0, 0)
+  }
+
+  async function bury() {
     setBusy(true)
     setError('')
     try {
@@ -142,18 +150,19 @@ function SubmitPage() {
     }
   }
 
-  const preview = receipt ?? {
+  const preview = {
     ...inscription,
     name: inscription.name || example.name,
     causeOfDeath: inscription.causeOfDeath || example.causeOfDeath,
     epitaph: inscription.epitaph || example.epitaph,
   }
 
-  return (
-    <div className="wrap burial">
-      {receipt ? (
+  if (ready) return (
+    <BurialScene grave={inscription} busy={busy} error={error} onBury={bury}
+      onEdit={() => { setReady(false); setError('') }}>
+      {receipt && (
         <section className="receipt">
-          <h1 tabIndex={-1} autoFocus>{receipt.id ? 'Your grave is live' : 'Grave submitted'}</h1>
+          <h2 tabIndex={-1} autoFocus>{receipt.id ? 'Your grave is live' : 'Grave submitted'}</h2>
           <p>{receipt.id
             ? 'Send the link to everyone who asked when it would ship.'
             : 'The undertaker will review it before it goes public. Your death certificate is ready now.'}</p>
@@ -163,89 +172,94 @@ function SubmitPage() {
               ? <Link to="/grave/$id" params={{ id: receipt.id }} className="text-link accent">Visit your grave</Link>
               : <Link to="/" className="text-link accent">Back to graves</Link>}
             <button type="button" className="text-link" onClick={() => {
+              setReady(false)
               setReceipt(null)
               setDraft(blank)
               setLookup('idle')
             }}>Bury another</button>
           </div>
         </section>
-      ) : (
-        <div>
-          <h1>Bury a project</h1>
-          <p>You can finally close that tab.</p>
-          <form onSubmit={bury} onInvalid={event => {
-            const details = (event.target as Element).closest('details')
-            if (details) details.open = true
-          }}>
-            <fieldset disabled={busy}>
-              <div className="field">
-                <label htmlFor="project">Project name</label>
-                <input className="pixel-input" {...bind('name')} id="project" required
-                  maxLength={GRAVE_LIMITS.name} placeholder={example.name} />
-              </div>
-              <div className="field">
-                <div className="field-heading">
-                  <label htmlFor="cause">Cause of death</label>
-                  <Dice label="cause of death" roll={() => roll('causeOfDeath', causes)} />
-                </div>
-                <input className="pixel-input" {...bind('causeOfDeath')} id="cause" required
-                  maxLength={GRAVE_LIMITS.causeOfDeath} placeholder={example.causeOfDeath} />
-              </div>
-              <div className="field">
-                <div className="field-heading">
-                  <label htmlFor="epitaph">Epitaph</label>
-                  <Dice label="epitaph" roll={() => roll('epitaph', epitaphs)} />
-                </div>
-                <textarea className="pixel-textarea" {...bind('epitaph')} id="epitaph" required rows={3}
-                  maxLength={GRAVE_LIMITS.epitaph} placeholder={example.epitaph} aria-describedby="remaining" />
-                <span className="char-counter" id="remaining">{draft.epitaph.length}/{GRAVE_LIMITS.epitaph}</span>
-              </div>
-
-              <details>
-                <summary>More details <span>Optional</span></summary>
-                <label className="field">Project or repo URL
-                  <input className="pixel-input" type="url" {...bind('url')} maxLength={GRAVE_LIMITS.url} placeholder="https://" />
-                </label>
-                <div className="field-pair">
-                  <label className="field">Date of birth
-                    <input className="pixel-input" type="date" {...bind('birthDate')} max={draft.deathDate || '9999-12-31'} />
-                  </label>
-                  <label className="field">Date of death
-                    <input className="pixel-input" type="date" {...bind('deathDate')} min={draft.birthDate} max="9999-12-31" />
-                  </label>
-                </div>
-                <label className="field">Tech stack
-                  <input className="pixel-input" {...bind('techStack')} placeholder="React, SQLite, duct tape" />
-                </label>
-                <div className="field-pair">
-                  <label className="field">Buried by
-                    <input className="pixel-input" {...bind('submittedBy')} maxLength={GRAVE_LIMITS.submittedBy} placeholder="@yourname" />
-                  </label>
-                  <label className="field">GitHub stars
-                    <input className="pixel-input" type="number" {...bind('starCount')} min={0} step={1} max={Number.MAX_SAFE_INTEGER} placeholder="0" />
-                  </label>
-                </div>
-                {getGitHubRepository(draft.url.trim()) && (
-                  <button type="button" className="text-link accent" onClick={getStars} disabled={lookup === 'pending'}>
-                    {lookup === 'pending' ? 'Checking GitHub…' : 'Get stars from GitHub'}
-                  </button>
-                )}
-                {lookup === 'failed' && <p role="alert">Can’t find the star count. Enter it manually or leave it blank.</p>}
-              </details>
-              {error && <p role="alert">{error}</p>}
-              <div className="burial-action">
-                <button type="submit" className="pixel-btn" disabled={busy || lookup === 'pending'} aria-busy={busy}>
-                  <PixelIcon name="spade" size={20} /> {busy ? 'Digging…' : 'Submit grave'}
-                </button>
-                <p>Jev checks for spam. Your grave may go live right away.</p>
-              </div>
-            </fieldset>
-          </form>
-        </div>
       )}
+    </BurialScene>
+  )
+
+  return (
+    <div className="wrap burial">
+      <div>
+        <h1>Bury a project</h1>
+        <p>You can finally close that tab.</p>
+        <form onSubmit={prepare} onInvalid={event => {
+          const details = (event.target as Element).closest('details')
+          if (details) details.open = true
+        }}>
+          <fieldset>
+            <div className="field">
+              <label htmlFor="project">Project name</label>
+              <input className="pixel-input" {...bind('name')} id="project" required
+                maxLength={GRAVE_LIMITS.name} placeholder={example.name} />
+            </div>
+            <div className="field">
+              <div className="field-heading">
+                <label htmlFor="cause">Cause of death</label>
+                <Dice label="cause of death" roll={() => roll('causeOfDeath', causes)} />
+              </div>
+              <input className="pixel-input" {...bind('causeOfDeath')} id="cause" required
+                maxLength={GRAVE_LIMITS.causeOfDeath} placeholder={example.causeOfDeath} />
+            </div>
+            <div className="field">
+              <div className="field-heading">
+                <label htmlFor="epitaph">Epitaph</label>
+                <Dice label="epitaph" roll={() => roll('epitaph', epitaphs)} />
+              </div>
+              <textarea className="pixel-textarea" {...bind('epitaph')} id="epitaph" required rows={3}
+                maxLength={GRAVE_LIMITS.epitaph} placeholder={example.epitaph} aria-describedby="remaining" />
+              <span className="char-counter" id="remaining">{draft.epitaph.length}/{GRAVE_LIMITS.epitaph}</span>
+            </div>
+
+            <details>
+              <summary>More details <span>Optional</span></summary>
+              <label className="field">Project or repo URL
+                <input className="pixel-input" type="url" {...bind('url')} maxLength={GRAVE_LIMITS.url} placeholder="https://" />
+              </label>
+              <div className="field-pair">
+                <label className="field">Date of birth
+                  <input className="pixel-input" type="date" {...bind('birthDate')} max={draft.deathDate || '9999-12-31'} />
+                </label>
+                <label className="field">Date of death
+                  <input className="pixel-input" type="date" {...bind('deathDate')} min={draft.birthDate} max="9999-12-31" />
+                </label>
+              </div>
+              <label className="field">Tech stack
+                <input className="pixel-input" {...bind('techStack')} placeholder="React, SQLite, duct tape" />
+              </label>
+              <div className="field-pair">
+                <label className="field">Buried by
+                  <input className="pixel-input" {...bind('submittedBy')} maxLength={GRAVE_LIMITS.submittedBy} placeholder="@yourname" />
+                </label>
+                <label className="field">GitHub stars
+                  <input className="pixel-input" type="number" {...bind('starCount')} min={0} step={1} max={Number.MAX_SAFE_INTEGER} placeholder="0" />
+                </label>
+              </div>
+              {getGitHubRepository(draft.url.trim()) && (
+                <button type="button" className="text-link accent" onClick={getStars} disabled={lookup === 'pending'}>
+                  {lookup === 'pending' ? 'Checking GitHub…' : 'Get stars from GitHub'}
+                </button>
+              )}
+              {lookup === 'failed' && <p role="alert">Can’t find the star count. Enter it manually or leave it blank.</p>}
+            </details>
+            {error && <p role="alert">{error}</p>}
+            <div className="burial-action">
+              <button type="submit" className="pixel-btn" disabled={lookup === 'pending'}>
+                <PixelIcon name="spade" size={20} /> Continue to burial
+              </button>
+              <p>Jev checks for spam. Your grave may go live right away.</p>
+            </div>
+          </fieldset>
+        </form>
+      </div>
 
       <aside className="stone-preview" aria-label="Gravestone preview">
-        {!receipt && <h2>Live preview</h2>}
+        <h2>Live preview</h2>
         <Stone grave={preview} />
       </aside>
     </div>

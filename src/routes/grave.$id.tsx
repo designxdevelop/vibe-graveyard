@@ -3,7 +3,7 @@ import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { Copy, ExternalLink, Star } from 'lucide-react'
 import { getGrave, parseTechStack } from '@/server/graves'
 import { isProjectUrl } from '@/lib/grave-input'
-import { memorialUrl, obituary } from '@/lib/memorial'
+import { certificateMeta, memorialUrl, obituary } from '@/lib/memorial'
 import { Stone } from '@/components/Gravestone'
 import { GraveyardBackground } from '@/components/GraveyardBackground'
 import { PressF, useRespectShortcut } from '@/components/PressF'
@@ -27,6 +27,7 @@ export const Route = createFileRoute('/grave/$id')({
         { property: 'og:title', content: title },
         { property: 'og:description', content: description },
         { property: 'og:url', content: memorialUrl(grave.id) },
+        ...certificateMeta(grave),
         { name: 'twitter:title', content: title },
         { name: 'twitter:description', content: description },
       ],

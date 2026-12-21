@@ -99,7 +99,7 @@ button[aria-busy=true] { cursor: progress; }
   flex-wrap: wrap;
 }
 .site-header { padding-block: 24px; border-bottom: 1px solid var(--line); }
-.wordmark, .site-footer > span {
+.wordmark {
   font: 12px/1.5 var(--pixel);
   text-transform: uppercase;
   display: flex;
@@ -108,7 +108,9 @@ button[aria-busy=true] { cursor: progress; }
 }
 .wordmark svg { color: var(--grave-green); }
 .site-footer { padding-block: 30px; border-top: 1px solid var(--line); color: var(--muted); }
-.site-footer > span { font-size: 10px; }
+.site-footer p { font-size: 13px; text-align: center; text-wrap: balance; }
+.site-footer a { color: var(--bone); white-space: nowrap; text-decoration: underline; text-underline-offset: 4px; }
+.site-footer a:hover { color: var(--grave-green); }
 .site-footer button { font-size: 12px; }
 .site-footer button svg { color: var(--grave-green); }
 .empty { padding-block: 6rem; display: grid; justify-items: center; gap: 24px; text-align: center; }
@@ -413,16 +415,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
 .burial-action, .receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
 .burial-action p { font-size: 12px; color: var(--muted); }
-.burial-action button[aria-busy=true] { position: relative; isolation: isolate; opacity: 1; }
-.burial-action button[aria-busy=true]::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  z-index: -1;
-  background: repeating-conic-gradient(#1e3e1770 0 25%, transparent 0 50%) 0 0/6px 6px;
-  animation: dig .9s steps(12,end) alternate infinite;
-}
-@keyframes dig { from { width: 0; } to { width: 100%; } }
 .stone-preview { position: sticky; top: 48px; align-self: start; min-width: 0; margin-top: 38px; }
 .stone-preview > h2 {
   text-align: center;
@@ -436,7 +428,122 @@ body:has(dialog[open]) { overflow: hidden; }
 .stone-preview .epitaph { margin-block: 18px 32px; }
 .receipt { align-self: center; }
 .receipt .pixel-btn { margin: 36px 0 16px; }
-.receipt + .stone-preview { margin-top: 0; }
+
+/* The final push */
+.ceremony { text-align: center; padding: 36px 0 44px; overflow: hidden; }
+.plot {
+  position: relative;
+  isolation: isolate;
+  padding-top: 22px;
+  background: var(--grave-black);
+  container-type: inline-size;
+  max-width: 900px;
+  margin-inline: auto;
+}
+.plot-sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/cemetery.png') 60% bottom / auto 100% no-repeat;
+  image-rendering: pixelated;
+  mask-image: linear-gradient(to right, transparent, black 14% 88%, transparent),
+    linear-gradient(transparent, black 16% 88%, transparent);
+  mask-composite: intersect;
+}
+.plot > p { font: 12px/1.6 var(--pixel); color: var(--grave-green); text-transform: uppercase; }
+.plot h1 {
+  font: clamp(17px, 4.6cqw, 32px)/1.45 var(--pixel);
+  color: var(--bone);
+  text-shadow: 0 4px #344233, 0 0 16px var(--grave-black);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding: 14px 5% 0;
+}
+.plot-ground {
+  height: clamp(248px, 43cqw, 340px);
+  margin: 0 auto;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+}
+.plot-ghost {
+  position: absolute;
+  bottom: 16%;
+  left: calc(50% - 24px);
+  color: #e0ffd0;
+  filter: drop-shadow(0 0 12px #8bff5740);
+  transition: transform 200ms var(--ease-out-quart), opacity 200ms;
+}
+.plot-ghost svg { animation: haunt 2s ease-in-out infinite alternate; }
+@keyframes haunt { to { transform: translateY(-12px); } }
+.plot-stone {
+  width: clamp(160px, 30cqw, 226px);
+  aspect-ratio: 176 / 197;
+  background: url('/stone-arch.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translate(-50%, 100%);
+  transition: transform 200ms var(--ease-out-quart);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 0 18px 3%;
+  color: var(--bone);
+}
+.plot-stone strong { color: var(--grave-green); font: 18px/1.5 var(--pixel); }
+.plot-stone span {
+  max-width: 100%;
+  font-size: clamp(14px, 2.4cqw, 18px);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plot-stone small { color: var(--muted); font-size: 12px; }
+.ceremony:not([data-phase=idle]) .plot-stone { transform: translate(-50%, 0); }
+.ceremony[data-phase=holding] .plot-stone { transition: transform 2s linear; }
+.ceremony:not([data-phase=idle]) .plot-ghost { transform: translate(-34cqw, -40px); }
+.ceremony:is([data-phase=buried],[data-phase=saving]) .plot-ghost { transform: translate(-34cqw, -140px); opacity: 0; }
+.burial-controls, .ceremony .receipt { margin: 20px auto 0; width: min(88%, 460px); }
+.burial-hold {
+  width: min(100%, 360px);
+  font: clamp(12px, 3.4vw, 15px)/1.6 var(--pixel);
+  min-height: 60px;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.burial-hold::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 6px;
+  background: var(--grave-green);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.ceremony[data-phase=holding] .burial-hold {
+  background: #152412;
+  box-shadow: inset 0 0 0 2px var(--grave-green);
+  color: var(--grave-green);
+  transform: none;
+}
+.ceremony[data-phase=holding] .burial-hold::after { transform: scaleX(1); transition: transform 2s linear; }
+#burial-instructions { color: var(--bone); margin: 16px 0 6px; font-size: 14px; }
+.burial-controls .text-link { color: var(--muted); }
+.burial-controls .text-link:hover { color: var(--grave-green); }
+.ceremony .receipt h2 { font-weight: bold; font-size: 20px; }
+.receipt-actions { justify-content: center; }
+@media (prefers-reduced-motion: reduce) {
+  .plot-ghost svg { animation: none; }
+  .plot-stone, .plot-ghost { transition: none !important; }
+  .ceremony[data-phase=holding] .plot-stone { opacity: .5; }
+}
 
 /* Individual memorial */
 .memorial { position: relative; isolation: isolate; overflow: hidden; }

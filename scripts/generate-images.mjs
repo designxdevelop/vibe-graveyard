@@ -104,8 +104,47 @@ async function generateCover() {
     .toFile(join(publicDir, 'og-image.png'))
 }
 
+// The download keeps the full inscription. Link previews leave more room for the reaper.
+async function generateCertificateFrame() {
+  const scene = sharp(join(publicDir, 'cemetery.png'))
+    .resize(2208, 735, { kernel: 'nearest' })
+    .extract({ left: 618, top: 66, width: 1200, height: 630 })
+  const shade = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
+    <linearGradient id="shade">
+      <stop stop-color="#060806"/>
+      <stop offset=".36" stop-color="#060806" stop-opacity=".94"/>
+      <stop offset=".66" stop-color="#060806" stop-opacity="0"/>
+    </linearGradient>
+    <rect width="1200" height="630" fill="url(#shade)"/>
+  </svg>`)
+  await scene.clone().composite([{ input: shade }]).png()
+    .toFile(join(__dirname, '..', 'src', 'assets', 'social-frame.png'))
+
+  const stone = await sharp(join(publicDir, 'stone-arch.png'))
+    .resize(704, 610, { fit: 'fill', kernel: 'nearest' }).png().toBuffer()
+  const title = await sharp(join(publicDir, 'title.svg'), { density: 108 }).png().toBuffer()
+  const details = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
+    <pattern id="scan" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1" fill="#000" opacity=".07"/>
+    </pattern>
+    <rect width="1200" height="630" fill="url(#scan)"/>
+    <path fill="#46533e" d="M264 89h58v3h-58zM406 89h58v3h-58z"/>
+    <path transform="translate(340 66) scale(3)" fill="#8bff57" fill-rule="evenodd"
+      d="M5 1h6v1h2v1h1v2h1v5h-1v1h-2v3h-1v1h-1v-3H9v3H7v-3H6v3H5v-1H4v-3H2v-1H1V5h1V3h1V2h2ZM3 6v3h3V6Zm7 0v3h3V6ZM7 9v2h2V9Z"/>
+  </svg>`)
+  await scene
+    .composite([
+      { input: stone, left: 12, top: 10 },
+      { input: details },
+      { input: title, left: 804, top: 500 },
+    ])
+    .png()
+    .toFile(join(__dirname, '..', 'src', 'assets', 'certificate-frame.png'))
+}
+
 async function generateOGImages() {
   await generateCover()
+  await generateCertificateFrame()
   const imageNames = [
     'og-image-night',
     'og-image-terminal',

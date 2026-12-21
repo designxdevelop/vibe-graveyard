@@ -1,114 +1,38 @@
-import type { Grave } from '@/server/schema'
+import { certificateDate, socialImageSize, type Inscription } from './memorial.ts'
 
-type Memorial = Pick<Grave, 'name' | 'causeOfDeath' | 'epitaph' | 'birthDate' | 'deathDate'>
+type Lettering = { size: number, color: string, bold?: boolean, pixel?: boolean }
+type DrawText = (text: string, x: number, y: number, style: Lettering, maxWidth?: number) => void
+type Measure = (text: string, size: number, bold: boolean) => number
 
-const paper = '#050705'
 const bone = '#f3f3e9'
 const lime = '#8bff57'
 const mono = '"JetBrains Mono Variable", ui-monospace, monospace'
 
-// Each : shades the bone with a checkerboard of 3px dots.
-const skull = [
-  '           ##########           ',
-  '        ###############:        ',
-  '      ############# ###:::      ',
-  '     ############# #####:::     ',
-  '    #############  ######:::    ',
-  '   ###############  ######:::   ',
-  '  #################  ######:::  ',
-  '  ###############   ########::  ',
-  ' ################  #########::: ',
-  ' ############### #####  ####::: ',
-  ' ######################::###::: ',
-  ' ######::############:::::##::: ',
-  ' :###:    ::######::      :##:: ',
-  ' :##        :####:          ##: ',
-  '  ##          ##           :#:  ',
-  '  #::         ##          :##:  ',
-  '  :##        :##:         ##::  ',
-  '   ##:       ####        :##:   ',
-  '   :##::   :##  ##:     :###:   ',
-  '  :##########    ###########::  ',
-  '  ######:####    ###:######:::  ',
-  '   ::::  ###  ::  ###:   ::::   ',
-  '         ### :##: ###:          ',
-  '        :###########:::         ',
-  '        ###:##:##:##:##         ',
-  '        :## ## ## ## #:         ',
-  '     :#      # ## #      #:     ',
-  '     :##                ::#     ',
-  '      :##  # ## ## #   :::      ',
-  '       :#### ## ## ####::       ',
-  '        :#############::        ',
-  '          :########:::          ',
-  '            ::::::::            ',
-]
-
-function drawSeal(ctx: CanvasRenderingContext2D) {
-  ctx.fillStyle = lime
-  skull.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      const left = 68 + x * 9
-      const top = 194 + y * 9
-      if (row[x] === '#') ctx.fillRect(left, top, 9, 9)
-      if (row[x] === ':') {
-        for (let i = (x + y) % 2; i < 9; i += 2) {
-          ctx.fillRect(left + (i % 3) * 3, top + Math.floor(i / 3) * 3, 3, 3)
-        }
-      }
-    }
-  })
-}
-
-function drawCertificate(ctx: CanvasRenderingContext2D, grave: Memorial) {
-  ctx.fillStyle = paper
-  ctx.fillRect(0, 0, 1200, 630)
-  ctx.textBaseline = 'middle'
-  ctx.fillStyle = lime
-  ctx.font = '20px PressStart2P, ' + mono
-  ctx.fillText('DEATH CERTIFICATE', 54, 59)
-  ctx.font = 'bold 24px ' + mono
-  ctx.textAlign = 'right'
-  ctx.fillText('vibegraveyard.rip', 1146, 59)
-  ctx.textAlign = 'left'
-
-  for (const y of [101, 586]) {
-    ctx.fillStyle = '#506943'
-    ctx.fillRect(52, y, 1096, 1)
-    ctx.fillStyle = lime
-    for (const x of [52, 1148]) {
-      ctx.fillRect(x - 9, y - 1, 20, 3)
-      ctx.fillRect(x - 1, y - 9, 3, 20)
-    }
-  }
-  drawSeal(ctx)
-
-  const left = 398
-  const width = 1146 - left
+export function fitInscription(width: number, measure: Measure) {
   const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null
   // Fit all three inscriptions independently so even a long name leaves
   // room for the entire epitaph. Only break inside a word if it can't fit.
-  function inscription(value: string, size: number, height: number, bold = false) {
+  return function inscription(value: string, size: number, height: number, bold = false) {
     const words = value.trim().split(/\s+/)
     for (; ; size = Math.max(12, Math.floor(size * 0.92))) {
-      ctx.font = `${bold ? 'bold ' : ''}${size}px ${mono}`
+      const fits = (line: string) => measure(line, size, bold) <= width
       const lines: string[] = []
       let line = ''
       for (const word of words) {
         const next = line ? `${line} ${word}` : word
-        if (ctx.measureText(next).width <= width) {
+        if (fits(next)) {
           line = next
           continue
         }
         if (line) lines.push(line)
-        if (ctx.measureText(word).width <= width) {
+        if (fits(word)) {
           line = word
           continue
         }
         line = ''
         const pieces = segmenter ? Array.from(segmenter.segment(word), part => part.segment) : word
         for (const segment of pieces) {
-          if (line && ctx.measureText(line + segment).width > width) {
+          if (line && !fits(line + segment)) {
             lines.push(line)
             line = ''
           }
@@ -118,60 +42,74 @@ function drawCertificate(ctx: CanvasRenderingContext2D, grave: Memorial) {
       if (line) lines.push(line)
       const step = Math.round(size * 1.22)
       if (lines.length * step <= height || size <= 12) {
-        return { font: ctx.font, lines, step, height: step * lines.length }
+        return { style: { size, bold, color: bone }, lines, step, height: step * lines.length }
       }
     }
   }
+}
 
-  const title = inscription(grave.name, 76, 106, true)
-  const epitaph = inscription(`“${grave.epitaph.trim()}”`, 35, 150)
-  const cause = inscription(grave.causeOfDeath, 28, 88)
-  let y = Math.round(344 - (title.height + epitaph.height + cause.height + 120) / 2)
+function drawCertificateText(grave: Inscription, measure: Measure, text: DrawText) {
+  const center = 364
+  const width = 528
+  const label = { size: 18, color: lime, bold: true }
+  text('DEATH CERTIFICATE', center, 143, { size: 24, color: lime, pixel: true })
+  text('vibegraveyard.rip', 937, 602, { size: 18, color: '#b3c0ad' })
+
+  const inscription = fitInscription(width, measure)
+  const title = inscription(grave.name, 60, 74, true)
+  const epitaph = inscription(`“${grave.epitaph.trim()}”`, 27, 115)
+  const cause = inscription(grave.causeOfDeath, 26, 66, true)
+  const gap = Math.floor((352 - title.height - epitaph.height - cause.height - 80) / 3)
+  let y = 168
   function write(block: typeof title) {
-    ctx.fillStyle = bone
-    ctx.font = block.font
     for (const line of block.lines) {
-      ctx.fillText(line, left, y + block.step / 2, width)
+      text(line, center, y + block.step / 2, block.style, width)
       y += block.step
     }
   }
 
-  ctx.fillStyle = lime
-  ctx.font = '15px PressStart2P, ' + mono
-  ctx.fillText('HERE LIES', left, y + 8)
-  const { birthDate, deathDate } = grave
-  if (birthDate || deathDate) {
-    const dates = birthDate && deathDate
-      ? `${birthDate} — ${deathDate}`
-      : birthDate ? `BORN ${birthDate}` : `DIED ${deathDate}`
-    ctx.fillStyle = '#b3c0ad'
-    ctx.font = '20px ' + mono
-    ctx.textAlign = 'right'
-    ctx.fillText(dates, 1146, y + 8, width - 175)
-    ctx.textAlign = 'left'
-  }
-  y += 34
   write(title)
-  y += 12
+  y += gap
+  const dateStyle = { size: 22, color: '#d7decc' }
+  text('DATE OF BIRTH', center - 125, y + 9, label)
+  text('DATE OF DEATH', center + 125, y + 9, label)
+  text(certificateDate(grave.birthDate), center - 125, y + 36, dateStyle)
+  text(certificateDate(grave.deathDate), center + 125, y + 36, dateStyle)
+  y += 52 + gap
   write(epitaph)
-  y += 40
-  ctx.fillStyle = lime
-  ctx.font = '15px PressStart2P, ' + mono
-  ctx.fillText('CAUSE OF DEATH', left, y + 8)
-  y += 34
+  y += gap
+  text('CAUSE OF DEATH', center, y + 9, label)
+  y += 28
   write(cause)
 }
 
-export async function downloadDeathCertificate(grave: Memorial): Promise<void> {
+export async function downloadDeathCertificate(grave: Inscription): Promise<void> {
   const canvas = document.createElement('canvas')
-  canvas.width = 1200
-  canvas.height = 630
+  canvas.width = socialImageSize.width
+  canvas.height = socialImageSize.height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Could not draw the death certificate.')
 
-  // Load the local faces before measuring. System monospace is a safe fallback.
-  await document.fonts?.load(`15px PressStart2P, ${mono}`).catch(() => undefined)
-  drawCertificate(ctx, grave)
+  const frame = new Image()
+  frame.src = new URL('../assets/certificate-frame.png', import.meta.url).href
+  await Promise.all([
+    frame.decode(),
+    document.fonts?.load(`24px PressStart2P, ${mono}`).catch(() => undefined),
+    document.fonts?.load(`bold 60px ${mono}`).catch(() => undefined),
+  ])
+  ctx.drawImage(frame, 0, 0)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const font = (size: number, bold = false, pixel = false) =>
+    `${bold ? 'bold ' : ''}${size}px ${pixel ? 'PressStart2P, ' : ''}${mono}`
+  drawCertificateText(grave, (value, size, bold) => {
+    ctx.font = font(size, bold)
+    return ctx.measureText(value).width
+  }, (value, x, y, style, maxWidth) => {
+    ctx.fillStyle = style.color
+    ctx.font = font(style.size, style.bold, style.pixel)
+    ctx.fillText(value, x, y, maxWidth)
+  })
   const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!png) throw new Error('Could not export the death certificate.')
 
