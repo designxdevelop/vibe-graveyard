@@ -397,6 +397,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .field :is(input,textarea) { font-weight: 400; min-width: 0; }
 .char-counter { justify-self: end; font-size: 12px; line-height: 1; color: var(--muted); font-weight: 400; }
 .burial details { border-block: 1px solid var(--line); padding-block: 3px; min-width: 0; }
+.assistant-burial { margin-top: 24px; font-size: 14px; overflow-wrap: anywhere; }
+.assistant-burial p { color: var(--muted); margin-block: 8px; }
+.assistant-burial code { color: var(--grave-green); user-select: all; }
 .burial summary {
   min-height: 48px;
   font-size: 14px;
@@ -413,6 +416,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .burial details[open] { padding-bottom: 20px; }
 .burial details > :is(label,.field-pair) { margin-top: 18px; }
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+.field-pair.grave-dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 162px), 1fr)); gap: 12px; }
+.grave-dates input { min-width: 0; padding-inline: 8px; }
 .burial-action, .receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
 .burial-action p { font-size: 12px; color: var(--muted); }
 .stone-preview { position: sticky; top: 48px; align-self: start; min-width: 0; margin-top: 38px; }

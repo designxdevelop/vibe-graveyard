@@ -1,18 +1,27 @@
-import { useState } from 'react'
+import { AdminLogin, adminRequest } from '@/components/AdminLogin'
+import { useEffect, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { GRAVE_LIMITS, isProjectUrl } from '@/lib/grave-input'
 import { getAllGraves, moderateGrave, updateGrave, deleteGrave, parseTechStack } from '@/server/graves'
 import type { Grave } from '@/server/schema'
 
 export const Route = createFileRoute('/admin')({
+  head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const { adminAuth } = await import('@/server/admin-auth')
+        return adminAuth(request, 'login')
+      },
+    },
+  },
   component: AdminPage,
 })
 
 type ViewMode = 'pending' | 'approved' | 'all'
 
 function AdminPage() {
-  const [password, setPassword] = useState('')
-  const [isAuthed, setIsAuthed] = useState(false)
+  const [access, setAccess] = useState<'check' | 'setup' | 'login' | 'authenticated'>('check')
   const [allGraves, setAllGraves] = useState<Grave[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -37,11 +46,13 @@ function AdminPage() {
     setDeleteConfirm(null)
 
     try {
-      const graves = await getAllGraves({ data: password })
+      const graves = await getAllGraves()
       setAllGraves(graves)
-      setIsAuthed(true)
+      setAccess('authenticated')
     } catch (err) {
-      setError(isAuthed ? 'Could not refresh submissions. Try again.' : 'Invalid password or server error')
+      setAccess('login')
+      setAllGraves([])
+      setError('Could not load submissions. Sign in again.')
     } finally {
       setLoading(false)
     }
@@ -57,7 +68,7 @@ function AdminPage() {
     setError(null)
     setActionLoading(id)
     try {
-      await moderateGrave({ data: { id, status, password } })
+      await moderateGrave({ data: { id, status } })
       setAllGraves((prev) => prev.map(g => g.id === id ? { ...g, status } : g))
       setDeleteConfirm(null)
     } catch (err) {
@@ -71,7 +82,7 @@ function AdminPage() {
     setError(null)
     setActionLoading(id)
     try {
-      await deleteGrave({ data: { id, password } })
+      await deleteGrave({ data: { id } })
       setAllGraves((prev) => prev.filter(g => g.id !== id))
       setDeleteConfirm(null)
     } catch (err) {
@@ -118,7 +129,6 @@ function AdminPage() {
       const { grave } = await updateGrave({
         data: {
           id,
-          password,
           approve,
           updates: {
             ...editForm,
@@ -137,51 +147,32 @@ function AdminPage() {
     }
   }
 
-  if (!isAuthed) {
-    return (
-      <div className="max-w-md mx-auto px-4 py-20">
-        <div className="text-center mb-8">
-          <h2 className="text-xl glow-text mb-2">UNDERTAKER ACCESS</h2>
-          <p className="readable-sm text-[var(--grave-green-dim)]">
-            Enter the password to access moderation
-          </p>
-        </div>
+  useEffect(() => {
+    if (window.location.hostname === 'www.vibegraveyard.rip') {
+      window.location.replace('https://vibegraveyard.rip/admin')
+      return
+    }
+    void adminRequest('status').then(status => {
+      if (status.authenticated) return loadGraves()
+      setAccess(status.enrolled ? 'login' : 'setup')
+    }).catch(() => {
+      setAccess('login')
+      setError('Could not check your session. Refresh and try again.')
+    })
+  }, [])
 
-        <form
-          onSubmit={event => {
-            event.preventDefault()
-            void loadGraves()
-          }}
-          className="space-y-4"
-        >
-          <input
-            type="password"
-            aria-label="Admin password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password..."
-            className="pixel-input"
-            autoFocus
-          />
-
-          {error && (
-            <div className="text-[var(--grave-red)] readable-sm text-center">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading || !password}
-            className="pixel-btn w-full readable-sm disabled:opacity-50"
-          >
-            {loading ? 'AUTHENTICATING...' : 'ENTER CRYPT'}
-          </button>
-        </form>
-      </div>
-    )
+  async function logout() {
+    setLoading(true)
+    try {
+      await adminRequest('logout')
+      window.location.replace('/admin')
+    } catch {
+      setError('Could not sign out. Try again.')
+      setLoading(false)
+    }
   }
+
+  if (access !== 'authenticated') return <AdminLogin mode={access} message={error} />
 
   const pendingCount = allGraves.filter(g => g.status === 'pending').length
   const approvedCount = allGraves.filter(g => g.status === 'approved').length
@@ -205,13 +196,7 @@ function AdminPage() {
           </button>
           <button
             disabled={loading || !!actionLoading}
-            onClick={() => {
-              setIsAuthed(false)
-              setPassword('')
-              setAllGraves([])
-              setDeleteConfirm(null)
-              cancelEditing()
-            }}
+            onClick={logout}
             className="readable-sm text-[var(--grave-green-dim)] hover:text-[var(--grave-green)] transition-colors"
           >
             [LOGOUT]

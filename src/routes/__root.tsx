@@ -1,5 +1,6 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
+import { WebMcp } from '@/components/WebMcp'
 import { Header } from '@/components/Header'
 import { CRTOverlay } from '@/components/CRTOverlay'
 import { PixelIcon } from '@/components/PixelIcon'
@@ -54,6 +55,7 @@ function RootComponent() {
       <body>
         <CRTOverlay />
         <Header />
+        <WebMcp />
         <main><Outlet /></main>
         <footer className="site-footer wrap">
           <p>A rare finished project by <a href="https://designxdevelop.com/">Design X Develop</a>.</p>

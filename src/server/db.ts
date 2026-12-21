@@ -4,7 +4,7 @@ import * as schema from './schema'
 // Type for our Cloudflare env bindings
 interface CloudflareEnv {
   DB: D1Database
-  ADMIN_PASSWORD?: string
+  ADMIN_LIMITER?: RateLimit
   SUBMISSION_LIMITER?: RateLimit
   TYPESAFE_API_KEY?: string
   [key: string]: unknown
@@ -34,14 +34,4 @@ export function getCloudflareEnv(): CloudflareEnv {
 export function getDb(): DrizzleD1Database<typeof schema> {
   const env = getCloudflareEnv()
   return drizzle(env.DB, { schema })
-}
-
-/**
- * Get an environment variable from the Cloudflare env bindings.
- * Use this instead of process.env for values that need to be
- * available in the Workers runtime.
- */
-export function getEnv(key: string): string | undefined {
-  const env = getCloudflareEnv()
-  return env[key] as string | undefined
 }

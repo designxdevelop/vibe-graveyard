@@ -31,7 +31,7 @@ function validOrder({ birthDate, deathDate }: z.output<typeof details>) {
 const dateOrderError = { path: ['deathDate'], message: 'Death date cannot come before birth date.' }
 
 // The existing D1 columns for URL and dates are NOT NULL. Blank means unknown.
-const submission = details.extend({
+export const submission = details.extend({
   url: details.shape.url.default(''),
   birthDate: date.default(''),
   deathDate: date.default(''),
@@ -43,7 +43,6 @@ const submission = details.extend({
 // The editor sends all editable fields, including empty values to clear details.
 const edit = z.object({
   id: z.string().min(1),
-  password: z.string().min(1),
   approve: z.boolean().default(false),
   updates: details.refine(validOrder, dateOrderError),
 })

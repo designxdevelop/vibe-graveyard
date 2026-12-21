@@ -1,7 +1,7 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { submitGrave, fetchGitHubStars } from '@/server/graves'
-import { getGitHubRepository, GRAVE_LIMITS, isProjectUrl } from '@/lib/grave-input'
+import { getGitHubRepository, GRAVE_LIMITS, isProjectUrl, localGraveDate } from '@/lib/grave-input'
 import type { Inscription } from '@/lib/memorial'
 import { BurialScene } from '@/components/BurialScene'
 import { CertificateButton } from '@/components/CertificateButton'
@@ -66,6 +66,11 @@ function SubmitPage() {
   const [error, setError] = useState('')
   const [lookup, setLookup] = useState<'idle' | 'pending' | 'failed'>('idle')
   const request = useRef(0)
+
+  // The server doesn't know the visitor's calendar day.
+  useEffect(() => {
+    setDraft(prev => ({ ...prev, deathDate: localGraveDate() }))
+  }, [])
 
   function field(key: keyof typeof blank, value: string) {
     setError('')
@@ -174,7 +179,7 @@ function SubmitPage() {
             <button type="button" className="text-link" onClick={() => {
               setReady(false)
               setReceipt(null)
-              setDraft(blank)
+              setDraft({ ...blank, deathDate: localGraveDate() })
               setLookup('idle')
             }}>Bury another</button>
           </div>
@@ -197,6 +202,14 @@ function SubmitPage() {
               <label htmlFor="project">Project name</label>
               <input className="pixel-input" {...bind('name')} id="project" required
                 maxLength={GRAVE_LIMITS.name} placeholder={example.name} />
+            </div>
+            <div className="field-pair grave-dates">
+              <label className="field">Date of birth
+                <input className="pixel-input" type="date" {...bind('birthDate')} max={draft.deathDate || '9999-12-31'} />
+              </label>
+              <label className="field">Date of death
+                <input className="pixel-input" type="date" {...bind('deathDate')} min={draft.birthDate} max="9999-12-31" />
+              </label>
             </div>
             <div className="field">
               <div className="field-heading">
@@ -221,14 +234,6 @@ function SubmitPage() {
               <label className="field">Project or repo URL
                 <input className="pixel-input" type="url" {...bind('url')} maxLength={GRAVE_LIMITS.url} placeholder="https://" />
               </label>
-              <div className="field-pair">
-                <label className="field">Date of birth
-                  <input className="pixel-input" type="date" {...bind('birthDate')} max={draft.deathDate || '9999-12-31'} />
-                </label>
-                <label className="field">Date of death
-                  <input className="pixel-input" type="date" {...bind('deathDate')} min={draft.birthDate} max="9999-12-31" />
-                </label>
-              </div>
               <label className="field">Tech stack
                 <input className="pixel-input" {...bind('techStack')} placeholder="React, SQLite, duct tape" />
               </label>
@@ -256,6 +261,12 @@ function SubmitPage() {
             </div>
           </fieldset>
         </form>
+        <details className="assistant-burial">
+          <summary>Bury with an assistant <span>WebMCP / MCP</span></summary>
+          <p>In a browser with WebMCP, ask your assistant to use <code>bury_project</code> here. Review the epitaph before you confirm.</p>
+          <p>Using an MCP client? Add this public Streamable HTTP endpoint with no authentication.</p>
+          <code>https://vibegraveyard.rip/mcp</code>
+        </details>
       </div>
 
       <aside className="stone-preview" aria-label="Gravestone preview">

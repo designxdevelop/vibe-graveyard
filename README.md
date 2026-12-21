@@ -2,8 +2,28 @@
 
 The site runs on Cloudflare Workers with a D1 database. For a local preview
 with the same bindings, run `npm run db:migrate:local`, `npm run build`,
-then `npm run preview`. Set `ADMIN_PASSWORD` in an untracked `.dev.vars`
-file to use the local review queue.
+then `npm run preview`. Admin access is restricted to the production origin.
+
+## Submitting with an assistant
+
+Anyone can submit a project using [hosted MCP](docs/mcp.md) or
+[WebMCP](docs/webmcp.md) on supported browsers. Both use the public submission
+rules below. Neither exposes any moderation actions.
+
+## Admin access
+
+Cloudflare Access protects `vibegraveyard.rip/admin/enroll` with an email
+code restricted to the site owner. The Worker checks the signed assertion
+against that application's issuer, audience and owner email on both requests.
+Open this path directly to enroll a single discoverable passkey, then use
+`/admin` for future sign-ins. Sessions last eight hours. Logout revokes the
+current session. There is no password or email-only recovery.
+
+Use a synced passkey or keep the authenticator safe. If the passkey is lost,
+a trusted Cloudflare operator must verify the owner, revoke outstanding Access
+sessions, clear admin_challenges and admin_sessions, and delete the single
+admin_passkey row in D1 before the owner repeats enrollment. Apply migration
+0002 before deploying. Recreating the Access app requires updating its audience.
 
 ## Moderation
 

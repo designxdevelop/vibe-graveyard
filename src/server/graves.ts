@@ -2,7 +2,8 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeader } from '@tanstack/react-start/server'
 import { and, eq, desc, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { getCloudflareEnv, getDb, getEnv } from './db'
+import { getCloudflareEnv, getDb } from './db'
+import { requireAdmin } from './admin-auth'
 import { lookupGitHubStars } from './github'
 import { moderateSubmission } from './grave-moderation'
 import { validateEdit, validateSubmission } from './grave-validation'
@@ -10,11 +11,6 @@ import { graves, globalStats, ghostHunterScores, type Grave } from './schema'
 
 function approvedGrave(id: string) {
   return and(eq(graves.id, id), eq(graves.status, 'approved'))
-}
-
-function requireAdmin(password: string) {
-  const expected = getEnv('ADMIN_PASSWORD')
-  if (!expected || password !== expected) throw new Error('Unauthorized')
 }
 
 // Get approved graves with pagination
@@ -129,24 +125,10 @@ export const submitGrave = createServerFn({ method: 'POST' })
       : { status: 'pending' } as const
   })
 
-// Admin: Get pending graves
-export const getPendingGraves = createServerFn({ method: 'POST' })
-  .validator((password: string) => password)
-  .handler(async ({ data: password }) => {
-    requireAdmin(password)
-    const db = getDb()
-    return db
-      .select()
-      .from(graves)
-      .where(eq(graves.status, 'pending'))
-      .orderBy(desc(graves.createdAt))
-  })
-
 // Admin: Get all graves (including approved)
 export const getAllGraves = createServerFn({ method: 'POST' })
-  .validator((password: string) => password)
-  .handler(async ({ data: password }) => {
-    requireAdmin(password)
+  .handler(async () => {
+    await requireAdmin()
     const db = getDb()
     return db
       .select()
@@ -156,9 +138,9 @@ export const getAllGraves = createServerFn({ method: 'POST' })
 
 // Admin: Delete a grave
 export const deleteGrave = createServerFn({ method: 'POST' })
-  .validator((data: { id: string; password: string }) => data)
+  .validator((data: { id: string }) => data)
   .handler(async ({ data }) => {
-    requireAdmin(data.password)
+    await requireAdmin()
     const db = getDb()
     await db.delete(graves).where(eq(graves.id, data.id))
     return { success: true }
@@ -167,11 +149,11 @@ export const deleteGrave = createServerFn({ method: 'POST' })
 // Admin: approve/reject pending graves or pull a live grave back into review.
 export const moderateGrave = createServerFn({ method: 'POST' })
   .validator(
-    (data: { id: string; status: Grave['status']; password: string }) =>
+    (data: { id: string; status: Grave['status'] }) =>
       data
   )
   .handler(async ({ data }) => {
-    requireAdmin(data.password)
+    await requireAdmin()
     if (data.status !== 'approved' && data.status !== 'rejected' && data.status !== 'pending') {
       throw new Error('Invalid moderation status')
     }
@@ -190,7 +172,7 @@ export const moderateGrave = createServerFn({ method: 'POST' })
 export const updateGrave = createServerFn({ method: 'POST' })
   .validator(validateEdit)
   .handler(async ({ data }) => {
-    requireAdmin(data.password)
+    await requireAdmin()
     const db = getDb()
     // Commit edits and approval together so an invalid edit can never publish the old draft.
     const [grave] = await db

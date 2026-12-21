@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getGitHubRepository, GRAVE_LIMITS } from '../src/lib/grave-input.ts'
+import { getGitHubRepository, GRAVE_LIMITS, localGraveDate } from '../src/lib/grave-input.ts'
 import { validateEdit, validateSubmission } from '../src/server/grave-validation.ts'
 
 const grave = { name: 'Draft', causeOfDeath: 'Renamed', epitaph: 'The domain went first.' }
@@ -36,6 +36,11 @@ test('GitHub lookups use the repository path only on GitHub URLs', () => {
   assert.equal(getGitHubRepository('https://github.com/abc'), null)
 })
 
+test('date inputs use the local calendar day at both ends of the day', () => {
+  assert.equal(localGraveDate(new Date(2026, 0, 1, 0, 1)), '2026-01-01')
+  assert.equal(localGraveDate(new Date(2026, 11, 31, 23, 59)), '2026-12-31')
+})
+
 test('either date may be absent, but supplied dates must exist and be in order', () => {
   const birthDate = '2024-02-29'
   assert.equal(validateSubmission({ ...grave, birthDate }).birthDate, birthDate)
@@ -61,7 +66,7 @@ test('optional details preserve zero stars, trim whitespace and enforce limits',
 
 test('edits allow clearing optional values and must pass validation before approval', () => {
   const updates = validateSubmission(grave)
-  const edit = { id: 'test', password: 'local', updates }
+  const edit = { id: 'test', updates }
   assert.deepEqual(validateEdit(edit), { ...edit, approve: false })
   for (const invalid of [{ name: ' ' }, { url: 'not-a-url' }, { birthDate: '2026-03-01', deathDate: '2026-02-01' }]) {
     assert.throws(() => validateEdit({ ...edit, approve: true, updates: { ...updates, ...invalid } }))

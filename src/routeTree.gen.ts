@@ -11,7 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as McpRouteImport } from './routes/mcp'
 import { Route as SubmitRouteImport } from './routes/submit'
+import { Route as AdminEnrollRouteImport } from './routes/admin_.enroll'
 import { Route as GraveIdRouteImport } from './routes/grave.$id'
 import { Route as GraveIdCertificateDotpngRouteImport } from './routes/grave.$id_.certificate[.]png'
 
@@ -25,9 +27,19 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpRoute = McpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SubmitRoute = SubmitRouteImport.update({
   id: '/submit',
   path: '/submit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminEnrollRoute = AdminEnrollRouteImport.update({
+  id: '/admin_/enroll',
+  path: '/admin/enroll',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GraveIdRoute = GraveIdRouteImport.update({
@@ -45,14 +57,18 @@ const GraveIdCertificateDotpngRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/mcp': typeof McpRoute
   '/submit': typeof SubmitRoute
+  '/admin/enroll': typeof AdminEnrollRoute
   '/grave/$id': typeof GraveIdRoute
   '/grave/$id/certificate.png': typeof GraveIdCertificateDotpngRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/mcp': typeof McpRoute
   '/submit': typeof SubmitRoute
+  '/admin/enroll': typeof AdminEnrollRoute
   '/grave/$id': typeof GraveIdRoute
   '/grave/$id/certificate.png': typeof GraveIdCertificateDotpngRoute
 }
@@ -60,21 +76,38 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/mcp': typeof McpRoute
   '/submit': typeof SubmitRoute
+  '/admin_/enroll': typeof AdminEnrollRoute
   '/grave/$id': typeof GraveIdRoute
   '/grave/$id_/certificate.png': typeof GraveIdCertificateDotpngRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/admin' | '/submit' | '/grave/$id' | '/grave/$id/certificate.png'
+    | '/'
+    | '/admin'
+    | '/mcp'
+    | '/submit'
+    | '/admin/enroll'
+    | '/grave/$id'
+    | '/grave/$id/certificate.png'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/submit' | '/grave/$id' | '/grave/$id/certificate.png'
+  to:
+    | '/'
+    | '/admin'
+    | '/mcp'
+    | '/submit'
+    | '/admin/enroll'
+    | '/grave/$id'
+    | '/grave/$id/certificate.png'
   id:
     | '__root__'
     | '/'
     | '/admin'
+    | '/mcp'
     | '/submit'
+    | '/admin_/enroll'
     | '/grave/$id'
     | '/grave/$id_/certificate.png'
   fileRoutesById: FileRoutesById
@@ -82,7 +115,9 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  McpRoute: typeof McpRoute
   SubmitRoute: typeof SubmitRoute
+  AdminEnrollRoute: typeof AdminEnrollRoute
   GraveIdRoute: typeof GraveIdRoute
   GraveIdCertificateDotpngRoute: typeof GraveIdCertificateDotpngRoute
 }
@@ -103,11 +138,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp': {
+      id: '/mcp'
+      path: '/mcp'
+      fullPath: '/mcp'
+      preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/submit': {
       id: '/submit'
       path: '/submit'
       fullPath: '/submit'
       preLoaderRoute: typeof SubmitRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin_/enroll': {
+      id: '/admin_/enroll'
+      path: '/admin/enroll'
+      fullPath: '/admin/enroll'
+      preLoaderRoute: typeof AdminEnrollRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/grave/$id': {
@@ -130,7 +179,9 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  McpRoute: McpRoute,
   SubmitRoute: SubmitRoute,
+  AdminEnrollRoute: AdminEnrollRoute,
   GraveIdRoute: GraveIdRoute,
   GraveIdCertificateDotpngRoute: GraveIdCertificateDotpngRoute,
 }
